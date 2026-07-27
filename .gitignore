@@ -1,0 +1,23 @@
+# Local diagnostics and device captures
+/问题排查/
+
+# Build output
+/dist/
+
+# Runtime-generated module state
+/.config_hash
+/.meta_audio_config_hash
+/.original_*
+/.reboot_count
+/.update_trigger
+/.needs_repatch
+/saltmusic.log
+/patch.tmp
+/meta_audio_patch.tmp
+/system/system_ext/etc/*.xml
+
+# Editor and OS files
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db

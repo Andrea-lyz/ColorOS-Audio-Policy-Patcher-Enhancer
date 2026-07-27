@@ -1,0 +1,6 @@
+id=SaltMusicEnhance
+name=Salt Music音频增强
+version=3.1.1
+versionCode=311
+author=Andrea-lyz
+description=为ColorOS提供最佳音乐体验 | 修补 Multimedia + MetaAudio 策略 | 编辑packages.txt自定义包名

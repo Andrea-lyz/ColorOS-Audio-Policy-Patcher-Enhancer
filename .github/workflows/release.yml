@@ -1,0 +1,58 @@
+name: Build and Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version without the v prefix (for example 3.1.1)
+        required: true
+        default: 3.1.1
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build v${{ inputs.version }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Build and verify module ZIP
+        id: build
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          chmod +x scripts/build.sh
+          asset="$(scripts/build.sh "$RELEASE_VERSION" "$RUNNER_TEMP/release")"
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+          unzip -l "$asset"
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          ASSET: ${{ steps.build.outputs.asset }}
+        run: |
+          version="${RELEASE_VERSION#v}"
+          tag="v$version"
+          title="ColorOS Audio Policy Patcher Enhancer v$version"
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$ASSET" --clobber
+          else
+            gh release create "$tag" "$ASSET" \
+              --target "$GITHUB_SHA" \
+              --title "$title" \
+              --generate-notes
+          fi
+
+          {
+            echo "## Release ready"
+            echo
+            echo "- Tag: \`$tag\`"
+            echo "- Asset: \`$(basename "$ASSET")\`"
+          } >> "$GITHUB_STEP_SUMMARY"
