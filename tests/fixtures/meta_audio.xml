@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<filter-conf>
+  <filter-name>meta_audio_policy</filter-name>
+  <version>20240812</version>
+  <MetaAudioItem>
+    <name>com.heytap.music</name>
+    <scene>8</scene>
+    <denyFast>true</denyFast>
+    <voipApp>false</voipApp>
+    <pos>1.0, 2.0, 3.0</pos>
+    <fadeInStyle>4</fadeInStyle>
+    <fadeOutStyle>5</fadeOutStyle>
+    <newVendorField>heytap-fallback</newVendorField>
+  </MetaAudioItem>
+  <MetaAudioItem>
+    <name>com.tencent.qqmusic</name>
+    <scene>2</scene>
+    <denyFast>false</denyFast>
+    <voipApp>true</voipApp>
+    <pos>0.1, 0.2, 0.3</pos>
+    <fadeInStyle>6</fadeInStyle>
+    <fadeOutStyle>7</fadeOutStyle>
+    <newVendorField>first QQ &amp; future field</newVendorField>
+    <vendorMode>retain-first-template</vendorMode>
+  </MetaAudioItem>
+  <MetaAudioItem>
+    <name>com.tencent.qqmusic</name>
+    <scene>9</scene>
+    <denyFast>true</denyFast>
+    <newVendorField>second-QQ-must-not-be-template</newVendorField>
+  </MetaAudioItem>
+  <MetaAudioItem>
+    <name>com.salt.music</name>
+    <scene>42</scene>
+    <denyFast>true</denyFast>
+    <newVendorField>existing-salt-must-not-change</newVendorField>
+  </MetaAudioItem>
+  <MetaAudioItem>
+    <name>com.vendor.other</name>
+    <scene>3</scene>
+    <newVendorField>unrelated-item-must-not-change</newVendorField>
+  </MetaAudioItem>
+  <MetaAudioSceParam>
+    <scene>2</scene>
+    <vendorMode>unrelated-root-fields-must-not-change</vendorMode>
+  </MetaAudioSceParam>
+</filter-conf>

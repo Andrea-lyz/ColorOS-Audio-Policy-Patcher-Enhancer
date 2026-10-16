@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version without the v prefix (for example 3.1.1)
+        description: Release version without the v prefix (for example 3.2.1)
         required: true
-        default: 3.1.1
+        default: 3.2.1
         type: string
 
 permissions:
@@ -21,6 +21,13 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v6
 
+      - name: Test policy preparation and XML generation
+        run: |
+          python3 tests/test_policy.py
+          python3 tests/test_nomount.py
+          python3 tests/test_atlas.py
+          python3 tests/test_atlas_watch.py
+
       - name: Build and verify module ZIP
         id: build
         env:
@@ -31,11 +38,28 @@ jobs:
           echo "asset=$asset" >> "$GITHUB_OUTPUT"
           unzip -l "$asset"
 
+      - name: Prepare bilingual release notes
+        id: notes
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          version="${RELEASE_VERSION#v}"
+          notes="$RUNNER_TEMP/release-notes.md"
+          awk -v version="v$version" '
+            $0 == "## " version { capture=1; found=1; next }
+            capture && /^## v[0-9]+\.[0-9]+\.[0-9]+$/ { exit }
+            capture { print }
+            END { if (!found) exit 1 }
+          ' CHANGELOG.md > "$notes"
+          test -s "$notes"
+          echo "notes=$notes" >> "$GITHUB_OUTPUT"
+
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ inputs.version }}
           ASSET: ${{ steps.build.outputs.asset }}
+          NOTES_FILE: ${{ steps.notes.outputs.notes }}
         run: |
           version="${RELEASE_VERSION#v}"
           tag="v$version"
@@ -43,11 +67,12 @@ jobs:
 
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "$ASSET" --clobber
+            gh release edit "$tag" --title "$title" --notes-file "$NOTES_FILE"
           else
             gh release create "$tag" "$ASSET" \
               --target "$GITHUB_SHA" \
               --title "$title" \
-              --generate-notes
+              --notes-file "$NOTES_FILE"
           fi
 
           {

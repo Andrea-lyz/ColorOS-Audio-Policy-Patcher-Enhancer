@@ -1,0 +1,200 @@
+#!/system/bin/sh
+# shellcheck shell=sh
+# Shared by installation, early-boot preparation and late diagnostics.
+. "$MODDIR/common/nomount.sh" || return 1
+
+policy_log() {
+    policy_ts=$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)
+    case "$policy_ts" in 1970-*|'') policy_ts="boot+$(cut -d. -f1 /proc/uptime 2>/dev/null)s" ;; esac
+    printf '[%s] policy: %s\n' "$policy_ts" "$*" >> "${LOG:-$MODDIR/saltmusic.log}"
+}
+
+policy_packages() {
+    if [ ! -f "$1" ]; then printf '%s\n' com.salt.music; return 0; fi
+    awk '
+    {
+        if (NR == 1) sub(/^\357\273\277/, "");
+        sub(/\r$/, "");
+        sub(/^[[:space:]]+/, ""); sub(/[[:space:]]+$/, "");
+        if ($0 == "" || $0 ~ /^#/) next;
+        if ($0 !~ /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$/) {
+            print "Invalid package on line " NR ": " $0 > "/dev/stderr"; invalid = 1; next;
+        }
+        if (!seen[$0]++) { output = output $0 "\n"; count++; }
+    }
+    END {
+        if (invalid) exit 1;
+        if (!count) print "com.salt.music"; else printf "%s", output;
+    }' "$1"
+}
+
+policy_hash() {
+    sha256sum "$1" 2>/dev/null | awk 'length($1) == 64 && $1 !~ /[^0-9a-f]/ { print $1; ok=1; exit } END { if (!ok) exit 1 }'
+}
+
+policy_version() {
+    awk -v mode=version -f "$MODDIR/common/policy_xml.awk" "$1"
+}
+
+policy_is_mounted() {
+    [ -r "${2:-/proc/self/mountinfo}" ] || return 2
+    POLICY_MOUNT_TARGET="$1" awk '
+    function decode(value,    result, i, token, c) {
+        for (i=1; i<=length(value); i++) {
+            c=substr(value,i,1);
+            if (c == "\\") {
+                token=substr(value,i,4);
+                if (token == "\\040") c=" ";
+                else if (token == "\\011") c="\t";
+                else if (token == "\\012") c="\n";
+                else if (token == "\\134") c="\\";
+                else { result=result c; continue; }
+                i+=3;
+            }
+            result=result c;
+        }
+        return result;
+    }
+    BEGIN { target=ENVIRON["POLICY_MOUNT_TARGET"]; }
+    {
+        path=decode($5);
+        if (path == target) found=1;
+    }
+    END { exit !found }' "${2:-/proc/self/mountinfo}"
+}
+
+# Optional second argument supplies a filesystem prefix for host-side tests.
+policy_targets() (
+    kind=$1
+    prefix=${2:-}
+    case "$kind" in
+        multimedia) base=Multimedia_Daemon_List.xml; online=Multimedia_Daemon_Online_List.xml ;;
+        meta_audio) base=Meta_Audio_Policy.xml; online=Meta_Audio_Policy_Online.xml ;;
+        *) return 1 ;;
+    esac
+    seen='|'
+    for role in system_ext system online; do
+        case "$role" in
+            system_ext) path="$prefix/system_ext/etc/$base" ;;
+            system) path="$prefix/system/system_ext/etc/$base" ;;
+            online) path="$prefix/data/oplus/multimedia/$online" ;;
+        esac
+        [ -f "$path" ] || continue
+        canonical=$(readlink -f "$path" 2>/dev/null) || canonical=$path
+        [ -n "$canonical" ] || canonical=$path
+        case "$seen" in *"|$canonical|"*) continue ;; esac
+        seen="$seen$canonical|"
+        printf '%s_%s|%s\n' "$kind" "$role" "$canonical"
+    done
+)
+
+# Public generator wrapper: validate before publishing any output.
+policy_transform() (
+    kind=$1; source=$2; output=$3; packages=$4
+    transformed="$output.transform.$$"
+    trap 'rm -f "$transformed"' 0
+    trap 'exit 1' 1 2 3 15
+    awk -v kind="$kind" -v packages="$packages" -f "$MODDIR/common/policy_xml.awk" "$source" > "$transformed" || return 1
+    policy_version "$transformed" >/dev/null || return 1
+    chmod 0644 "$transformed" && mv -f "$transformed" "$output"
+)
+
+# stdout is one manifest record; all diagnostics go to the module log.
+# 0 = prepared, 1 = failed, 2 = mounted input deferred until reboot.
+policy_prepare() (
+    kind=$1; id=$2; target=$3; phase=${4:-boot}
+    case "$kind" in multimedia|meta_audio) ;; *) return 1 ;; esac
+    case "$id" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
+    state="$MODDIR/.policy_state"
+    output="$MODDIR/policy/$id.xml"
+    original="$state/$id.source.xml"
+    fingerprint="$state/$id.fingerprint"
+    source_tmp="$original.tmp.$$"
+    output_tmp="$output.tmp.$$"
+    key_tmp="$fingerprint.tmp.$$"
+    trap 'rm -f "$source_tmp" "$output_tmp" "$key_tmp"' 0
+    trap 'exit 1' 1 2 3 15
+
+    if [ ! -f "$target" ]; then policy_log "$id ERROR: source missing: $target"; return 1; fi
+    policy_is_mounted "$target"
+    mount_status=$?
+    case "$mount_status" in
+        0) policy_log "$id DEFERRED: mounted source will not be saved; reboot required ($phase)"; return 2 ;;
+        1) ;;
+        *) policy_log "$id ERROR: mount state unavailable; source will not be saved"; return 1 ;;
+    esac
+    policy_nomount_active "$target"
+    redirect_status=$?
+    case "$redirect_status" in
+        0) policy_log "$id DEFERRED: redirected source will not be saved; reboot required ($phase)"; return 2 ;;
+        1) ;;
+        *) policy_log "$id ERROR: NoMount rule state unavailable; source will not be saved"; return 1 ;;
+    esac
+    mkdir -p "$state" "$MODDIR/policy" || return 1
+    packages=$(policy_packages "$MODDIR/packages.txt" 2>> "$LOG") || { policy_log "$id ERROR: invalid package configuration"; return 1; }
+    source_hash=$(policy_hash "$target") || { policy_log "$id ERROR: source hash unavailable"; return 1; }
+    cp "$target" "$source_tmp" && chmod 0644 "$source_tmp" || return 1
+    snapshot_hash=$(policy_hash "$source_tmp") || return 1
+    current_hash=$(policy_hash "$target") || return 1
+    if [ "$snapshot_hash" != "$source_hash" ] || [ "$current_hash" != "$source_hash" ]; then
+        policy_log "$id ERROR: source changed while reading; no patch published"
+        return 1
+    fi
+    version=$(policy_version "$source_tmp" 2>> "$LOG") || { policy_log "$id ERROR: source XML/version unsupported"; return 1; }
+    package_hash=$(printf '%s\n' "$packages" | sha256sum | awk '{print $1}') || return 1
+    engine_hash=$({ cat "$MODDIR/common/policy.sh" "$MODDIR/common/policy_xml.awk" "$MODDIR/common/patch_$kind.sh"; } | sha256sum | awk '{print $1}') || return 1
+    key="2|$kind|$target|$source_hash|$package_hash|$engine_hash"
+    output_hash=''
+    [ ! -f "$output" ] || output_hash=$(policy_hash "$output")
+    saved=''
+    [ ! -f "$fingerprint" ] || saved=$(cat "$fingerprint")
+    if [ -n "$output_hash" ] && [ "$saved" = "$key|$output_hash" ]; then
+        original_hash=''
+        [ ! -f "$original" ] || original_hash=$(policy_hash "$original")
+        if [ "$original_hash" != "$source_hash" ]; then
+            mv -f "$source_tmp" "$original" || return 1
+        fi
+        policy_log "$id cached: version=$version source=$target"
+    else
+        if ! sh "$MODDIR/common/patch_$kind.sh" "$MODDIR" "$source_tmp" "$output_tmp" "$packages" 2>> "$LOG"; then
+            policy_log "$id ERROR: patch generation failed; previous output will not be mounted"
+            return 1
+        fi
+        output_hash=$(policy_hash "$output_tmp") || return 1
+        chmod 0644 "$output_tmp" || return 1
+        mv -f "$source_tmp" "$original" && mv -f "$output_tmp" "$output" || return 1
+        printf '%s\n' "$key|$output_hash" > "$key_tmp" && chmod 0644 "$key_tmp" && mv -f "$key_tmp" "$fingerprint" || return 1
+        policy_log "$id prepared: version=$version source=$target"
+    fi
+    printf '%s|%s|%s|%s|%s|%s|%s\n' "$id" "$kind" "$target" "$output" "$source_hash" "$output_hash" "$version"
+)
+
+policy_prepare_all() (
+    phase=${1:-boot}
+    prefix=${2:-}
+    mkdir -p "$MODDIR/.policy_state" || return 1
+    list="$MODDIR/.policy_state/candidates.tmp.$$"
+    manifest_tmp="$MODDIR/.policy_state/manifest.tmp.$$"
+    errors_tmp="$MODDIR/.policy_state/errors.tmp.$$"
+    trap 'rm -f "$list" "$manifest_tmp" "$errors_tmp"' 0
+    trap 'exit 1' 1 2 3 15
+    : > "$manifest_tmp"; : > "$errors_tmp"
+    for kind in multimedia meta_audio; do
+        policy_targets "$kind" "$prefix" > "$list" || return 1
+        if [ ! -s "$list" ]; then
+            policy_log "$kind unavailable: no supported policy path"
+            printf '%s|unavailable\n' "$kind" >> "$errors_tmp"
+        fi
+        while IFS='|' read -r id target; do
+            [ -n "$id" ] || continue
+            if policy_prepare "$kind" "$id" "$target" "$phase" >> "$manifest_tmp"; then
+                :
+            else
+                code=$?
+                printf '%s|%s\n' "$id" "$code" >> "$errors_tmp"
+            fi
+        done < "$list"
+    done
+    chmod 0644 "$manifest_tmp" "$errors_tmp" || return 1
+    mv -f "$manifest_tmp" "$MODDIR/.policy_state/manifest" && mv -f "$errors_tmp" "$MODDIR/.policy_state/errors" || return 1
+)

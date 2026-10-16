@@ -46,8 +46,8 @@ RUNTIME_PATHS=(
   module.prop
   packages.txt
   post-fs-data.sh
+  post-mount.sh
   service.sh
-  skip_mount
 )
 
 for path in "${RUNTIME_PATHS[@]}"; do
@@ -67,21 +67,25 @@ for path in "${RUNTIME_PATHS[@]}"; do
   cp -a "$ROOT_DIR/$path" "$STAGE_DIR/$path"
 done
 
-mkdir -p "$STAGE_DIR/system/system_ext/etc"
 sed -i "s/^version=.*/version=$VERSION/" "$STAGE_DIR/module.prop"
 sed -i "s/^versionCode=.*/versionCode=$VERSION_CODE/" "$STAGE_DIR/module.prop"
 
 chmod 0755 \
   "$STAGE_DIR/customize.sh" \
   "$STAGE_DIR/post-fs-data.sh" \
+  "$STAGE_DIR/post-mount.sh" \
   "$STAGE_DIR/service.sh" \
   "$STAGE_DIR/common/patch_multimedia.sh" \
   "$STAGE_DIR/common/patch_meta_audio.sh" \
+  "$STAGE_DIR/common/policy.sh" \
   "$STAGE_DIR/META-INF/com/google/android/update-binary"
 chmod 0644 \
   "$STAGE_DIR/module.prop" \
+  "$STAGE_DIR/common/policy_xml.awk" \
   "$STAGE_DIR/packages.txt" \
   "$STAGE_DIR/META-INF/com/google/android/updater-script"
+
+chmod 0755 "$STAGE_DIR"/common/*.sh
 
 rm -f "$ARCHIVE"
 (

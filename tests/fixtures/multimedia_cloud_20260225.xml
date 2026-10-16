@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<filter-conf>
+  <version>20260225</version>
+  <isOpen>true</isOpen>
+  <filter-name>Multimedia_Daemon_List</filter-name>
+  <adaptation-app-hires>
+    <name>com.tencent.qqmusic</name>
+    <attribute>cloud-hires</attribute>
+    <name>com.cloud.legacy</name>
+    <attribute>legacy-cloud-only</attribute>
+  </adaptation-app-hires>
+  <spatializer-whitelist>
+    <name>com.tencent.qqmusic</name>
+    <attribute>cloud-spatial</attribute>
+    <name>com.vendor.player</name>
+    <attribute>cloud-vendor-keep</attribute>
+  </spatializer-whitelist>
+  <setRingerMode-permission>
+    <name>com.vendor.dialer</name>
+    <attribute>cloud-only-permission</attribute>
+  </setRingerMode-permission>
+</filter-conf>
