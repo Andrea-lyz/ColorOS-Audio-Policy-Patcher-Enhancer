@@ -6,6 +6,7 @@ LOG="$MODDIR/enhance.log"
 umask 022
 . "$MODDIR/common/policy.sh" || exit 1
 . "$MODDIR/common/direct.sh" || exit 1
+. "$MODDIR/common/resampler.sh" || exit 1
 
 TIDAL=com.aspiro.tidal
 # Tidal decodes to 16 bits unless its own switch "android-player-float-output" is on. A local override
@@ -135,6 +136,7 @@ case "$1" in
         printf 'direct=%s\n' "$(direct_setting)"
         printf 'volume=%s\n' "$(direct_volume_setting)"
         printf 'lab=%s\n' "$(apps_lab)"
+        printf 'resampler=%s\n' "$(resampler_setting)"
         printf 'tidal=%s\n' "$(tidal_state)"
         dolby=${POLICY_MODULES:-/data/adb/modules}/dolby_pjz110_fix/module.prop
         printf 'dolby=%s\n' "$(sed -n 's/^version=//p' "$dolby" 2>/dev/null)"
@@ -165,6 +167,9 @@ case "$1" in
     lab)
         case "$2" in 0|1) ;; *) exit 2 ;; esac
         set_option LAB_DIRECT_ALL "$2" && apps_apply ;;
+    resampler)
+        case "$2" in 0|1) ;; *) exit 2 ;; esac
+        set_option RESAMPLER_HQ "$2" && resampler_apply ;;
     policy)
         case "$2" in add|remove) ;; *) exit 2 ;; esac
         apps_valid_package "$3" || exit 2

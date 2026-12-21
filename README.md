@@ -88,6 +88,14 @@
 - 扬声器硬件固定 48 kHz，44.1 kHz 仍要转换一次，只是改由音频芯片来做。
 - 只替选中的播放器放行，系统的门槛不变，通话、通知、其他应用、有线耳机和蓝牙照旧。响铃和通话时不替播放器申请直通；通话中切过歌的，挂断后再手动切一次才回到直通。
 
+### 高精度重采样
+
+在“直通”页的“通用设置”里，默认打开，手动切歌后生效，不用重启。
+
+- 没走直通的歌，采样率和输出不同时要由系统转换一次，例如蓝牙上 48 kHz 转 192 kHz、扬声器上 44.1 kHz 转 48 kHz。打开后用更精细的滤波，转换带来的失真更小。
+- 直通的歌不经过这一步。蓝牙上 44.1 kHz 转 192 kHz 改善很小，见[实测](#高精度重采样的实测)。
+- 改善能测出来，但多半听不出来。
+
 ### 音效名单和模板
 
 在“音效”页选应用和模板，重启生效。
@@ -116,7 +124,7 @@
 |---|---|
 | `packages.txt` | 音效名单，一行一个包名；`#` 开头的整行是注释。有写错的行会报错；清空等于默认的 `com.salt.music` |
 | `apps.conf` | 直通设置，一行一个 `包名 走法 音量`，例如 `com.aspiro.tidal direct 4`。走法 `default` / `direct` / `all`（所有采样率，要打开实验室功能）；音量 `global` / `-12`～`12` / `off` |
-| `config.conf` | `POLICY_TEMPLATE` 模板、`DIRECT_88K` 直通总开关、`DIRECT_VOLUME` 通用音量、`LAB_DIRECT_ALL` 实验室功能、`STEREO_SPATIAL` 双声道也做成空间音频的应用（包名用空格分开） |
+| `config.conf` | `POLICY_TEMPLATE` 模板、`DIRECT_88K` 直通总开关、`DIRECT_VOLUME` 通用音量、`LAB_DIRECT_ALL` 实验室功能、`RESAMPLER_HQ` 高精度重采样、`STEREO_SPATIAL` 双声道也做成空间音频的应用（包名用空格分开） |
 
 ## 工作原理
 
@@ -160,6 +168,28 @@ OTA、云控文件更新和包名修改均在下次开机检查并重建。`serv
 
 - `config.conf` 的 `DIRECT_VOLUME`：`0` 自动（默认）；`-12` 到 `12` 的整数，在自动的基础上再加减几 dB；`off` 不补偿。在页面里改当场生效，直接改文件要重启；升级时保留。播放器有单独设置时以它为准。
 - 只对“设备只有扬声器的直通输出”有效，耳机、蓝牙、USB、硬件解码和混音都不变。补偿后不超过满音量（0 dB），不会因此削顶；档位越高一定越响。
+
+### 高精度重采样的实测
+
+系统混音用 `libaudioprocessing.so` 里的 `AudioResamplerDyn` 转换采样率。输出 48 kHz 及以上时，它每次新建转换都读这两个属性，没设就用内置值：
+
+| 属性 | 内置 | 打开后 |
+|---|---|---|
+| `ro.audio.resampler.psd.halflength` | 32 | 96 |
+| `ro.audio.resampler.psd.stopband` | 90 | 120 |
+
+在 PJZ110 上直接调用系统库，用正弦信号测（杂散相对信号）：
+
+| 转换 | 指标 | 内置 | 打开后 |
+|---|---|---|---|
+| 44.1 → 48 kHz | 20 kHz 信号的杂散 | −91 dB | −126 dB |
+| 48 → 192 kHz | 1 ～ 21 kHz 里最差的杂散 | −94 dB | −132 dB |
+| 96 → 48 kHz | 26 kHz 信号混叠进可听范围边缘 | −22 dB | −120 dB |
+| 44.1 → 192 kHz | 10 ～ 20 kHz 里最差的杂散 | −88 dB | −90 dB |
+
+- 代价：每一路转换最多占单个核心约 1%，延迟多约 1.5 毫秒。
+- `af.resampler.quality` 在这条路上不起作用，低、中、高档的结果完全一样。
+- 系统或别的模块已经设成其他值时，不覆盖。
 
 ### 改了什么
 
@@ -622,6 +652,15 @@ Switch it on on the 关于 page (off by default); player cards then offer 88.2 k
 - The speaker hardware runs at 48 kHz, so 44.1 kHz is still converted once, by the audio chip instead of the mixer.
 - Only the chosen players are let through. The system thresholds stay as they are, so calls, notifications, other apps, wired headphones and Bluetooth are unchanged. Nothing is rerouted while the phone rings or is in a call; if you skipped tracks during a call, skip once more afterwards to get direct output back.
 
+### High-precision resampling
+
+高精度重采样 is under 通用设置 on the 直通 page. It is on by default and applies after you skip to another track, without a reboot.
+
+- Songs without direct output are converted by the system when their sample rate differs from the output, for example 48 to 192 kHz on Bluetooth or 44.1 to 48 kHz on the speaker. The switch gives that conversion a finer filter with less distortion.
+- Direct output does not pass through it.
+- Measured on the PJZ110 by calling the system library with sine waves, spurious signals drop from −91 to −126 dB (44.1 to 48 kHz, 20 kHz tone) and from −94 to −132 dB (48 to 192 kHz, worst case); a 26 kHz tone folding back at 96 to 48 kHz drops from −22 to −120 dB. 44.1 to 192 kHz hardly changes (−88 to −90 dB). You can measure the difference, but you will most likely not hear it.
+- It sets `ro.audio.resampler.psd.halflength` to 96 and `ro.audio.resampler.psd.stopband` to 120 (built in: 32 and 90). Other values set by the system or another module are left alone. The cost is up to about 1% of one core per converted stream and 1.5 ms of latency.
+
 ### App list and templates
 
 Choose the apps and the template on the 音效 page, then reboot.
@@ -650,7 +689,7 @@ Normally not needed. The files are in `/data/adb/modules/coloros_music_enhance/`
 |---|---|
 | `packages.txt` | App list, one package name per line; lines starting with `#` are comments. Invalid lines are reported; an empty list means the default `com.salt.music` |
 | `apps.conf` | Direct output, one `package route volume` per line, for example `com.aspiro.tidal direct 4`. Route `default` / `direct` / `all` (every rate, needs the experimental switch); volume `global` / `-12` to `12` / `off` |
-| `config.conf` | `POLICY_TEMPLATE`, `DIRECT_88K` (main switch), `DIRECT_VOLUME` (common volume), `LAB_DIRECT_ALL` (experimental switch), `STEREO_SPATIAL` (apps whose stereo songs become spatial audio, separated by spaces) |
+| `config.conf` | `POLICY_TEMPLATE`, `DIRECT_88K` (main switch), `DIRECT_VOLUME` (common volume), `LAB_DIRECT_ALL` (experimental switch), `RESAMPLER_HQ` (high-precision resampling), `STEREO_SPATIAL` (apps whose stereo songs become spatial audio, separated by spaces) |
 
 ## How it works
 

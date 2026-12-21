@@ -62,6 +62,9 @@ on_install() {
   if grep -q '^LAB_DIRECT_ALL=1' "$INSTALLED/config.conf" 2>/dev/null; then
     sed -i 's/^LAB_DIRECT_ALL=.*/LAB_DIRECT_ALL=1/' "$MODPATH/config.conf" || abort "! 无法保留实验室功能设置"
   fi
+  if grep -q '^RESAMPLER_HQ=0' "$INSTALLED/config.conf" 2>/dev/null; then
+    sed -i 's/^RESAMPLER_HQ=.*/RESAMPLER_HQ=0/' "$MODPATH/config.conf" || abort "! 无法保留重采样设置"
+  fi
   stereo=$(sed -n 's/^STEREO_SPATIAL=\([A-Za-z0-9_. ]*\).*/\1/p' "$INSTALLED/config.conf" 2>/dev/null | tail -n 1)
   if [ -n "$stereo" ]; then
     sed -i "s/^STEREO_SPATIAL=.*/STEREO_SPATIAL=$stereo/" "$MODPATH/config.conf" || abort "! 无法保留双声道空间音频设置"
