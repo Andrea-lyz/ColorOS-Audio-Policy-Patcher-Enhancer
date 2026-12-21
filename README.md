@@ -466,7 +466,7 @@ bash scripts/build.sh 4.0.0
 
 ## 当前版本
 
-### v4.0.0 · versionCode 40000（未发布）
+### v4.0.0 · versionCode 40000
 
 - 改名为“ColorOS 音乐增强”，ID 改为 `coloros_music_enhance`，自动从旧 ID 搬走设置并卸载旧版
 - 接管杜比模块 1.5.6 的 88.2 kHz 直通和切歌让位，加上开机失败自动停用
@@ -908,7 +908,7 @@ Generated source copies, fingerprints, manifests, logs and policy XML files are 
 
 ## Current version
 
-### v4.0.0 · versionCode 40000 (unreleased)
+### v4.0.0 · versionCode 40000
 
 - Renamed to “ColorOS 音乐增强” with the ID `coloros_music_enhance`; takes over the settings of the old ID and retires it
 - Takes over 88.2 kHz direct output and same-session handover from Dolby module 1.5.6, with automatic back-out after failed boots

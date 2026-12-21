@@ -2,7 +2,7 @@
 
 ## v4.0.0
 
-发布日期 | Release date: 未发布 | Unreleased
+发布日期 | Release date: 2026-12-21
 
 ### 中文
 
