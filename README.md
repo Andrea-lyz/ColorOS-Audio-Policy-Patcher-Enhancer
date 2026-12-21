@@ -111,7 +111,9 @@ OTA、云控文件更新和包名修改均在下次开机检查并重建。`serv
 
 在 KernelSU 管理器里点开本模块，可以：
 
-- 给播放器选走法。“直通”：88.2 kHz 及以上的双声道 PCM 歌曲在扬声器上走直通，下一首开始生效；“默认”：照系统原样，播放器自己申请直通的仍会直通。
+- 给播放器选走法。“直通”：88.2 kHz 及以上的双声道 PCM 歌曲在扬声器上走直通，手动切歌后生效（有的播放器要切两次；Tidal 连续播放同样格式的歌时一直用同一条通道，不切歌就不变）；“默认”：照系统原样，播放器自己申请直通的仍会直通。
+- 直通口只有一路。占着它的播放器暂停后，会让给正在播放的那个；还在出声的不会被抢。
+- 实验室功能（“关于”页，默认关）：打开后，播放器卡片里可以选“所有采样率”，44.1 / 48 kHz 的双声道歌曲也走直通。这些歌在扬声器上不再有杜比和系统音效，音量可能偏小；扬声器硬件固定 48 kHz，44.1 kHz 仍要转换一次，只是由音频芯片来做。只替选中的播放器放行，系统的门槛不变，通话、通知、其他应用、耳机和蓝牙照旧；响铃和通话时不会替播放器申请直通。
 - 调直通音量。每个播放器可以跟随通用设置、单独加减 −12 ～ 12 dB，或不补偿；松手就能听到。
 - 开关 Tidal 的 24 位输出，在它自己的卡片里，添加 Tidal 后才有。Tidal 默认把 24 位歌曲截成 16 位再播放；这个开关打开它自带但默认关着的浮点输出。切换时会关掉 Tidal。
 - 看正在放的歌走直通还是混音，开关整个直通功能（重启生效）。
@@ -143,17 +145,19 @@ OTA、云控文件更新和包名修改均在下次开机检查并重建。`serv
 | `/system_ext/lib64/libaudiopolicyextimpl.so` | `handlePcmDirectOutputEffects` | `0x4c9a4` | `cmp w8,#0x176` | `#0x157` | 低于门槛的直通 / offload 请求被改成 deep buffer（走混音，好让手机自带音乐音效作用上） |
 | `/system/lib64/libaudiopolicymanagerdefault.so` | `openDirectOutput` | `0x4f310` | `cmp w8,#0x177` | `#0x158` | 有“不能 offload 的音效”（手机自带的 OplusAudioX）开着就不给直通，OPLUS 只豁免 96k 起；从 44.1k 切到 88.2k 时上一首还在混音上，它就开着 |
 | 同上 | `openDirectOutput` | `0x4f2b0` | `b.ne` | `b` | 直通口满了时，OPLUS 对 `direct_pcm_out` 直接拒绝；改成和 AOSP 一样让旧的那一路让位 |
-| 同上 | `openDirectOutput` | `0x4f538` | 只打 ALOGV 日志 | 比较会话号 | 旧输出口的会话号（`+0x1ec`）和新请求相同才关掉它，否则照原样退回混音 |
+| 同上 | `openDirectOutput` | `0x4f538` | 只打 ALOGV 日志 | `bl 0xd7390` | 旧输出口的会话号（`+0x1ec`）和新请求相同，或者没在出声，才关掉它；否则照原样退回混音 |
+| 同上 | `openDirectOutput` | `0x4f308` | `ldr w8,[x22]` | `bl 0xd738c` | 上面第二道门槛读采样率的地方；选了“所有采样率”的播放器报成 88.2k |
+| 同上 | `getOutputForDevices` | `0x815c4` | `blr x8` | `bl 0xd7388` | 第一道门槛由这里调用；同样只对选了“所有采样率”的播放器报成 88.2k |
 | 同上 | `checkAndSetVolume` | `0xb553c` | `fmov s0,s8` | `bl 0xd7380` | 把算好的 dB 交给输出之前，先过一遍补偿 |
 | 同上 | `getOutputForAttrInt` | `0x4b048` | `blr x9` | `bl 0xd7384` | 设备已选好、正要找输出口时，看应用要不要直通 |
-| 同上 | 代码段末尾的空位 | `0xd7380` | 全 0 | 756 字节代码 | 选走法和音量补偿，源码在 `tools/direct.S` |
+| 同上 | 代码段末尾的空位 | `0xd7380` | 全 0 | 1040 字节代码 | 选走法、让位和音量补偿，源码在 `tools/direct.S` |
 | 同上 | 程序头 | `0xd0` | `0xa9380` | `0xaa000` | 把可执行段延到页尾，盖住新加的代码 |
 
-两处门槛按 `采样率 >> 8` 比较，改完都是 88064：88.2k 和 96k 一样，44.1k / 48k 不变。
+两处门槛按 `采样率 >> 8` 比较，改完都是 88064：88.2k 和 96k 一样，44.1k / 48k 不变。实验室功能不动这两个数，只在替选中的播放器申请的那一刻把采样率报成 88.2k，真正播放的格式不变。系统给网络通话的标志（`0x8001`）本来就不受这两道门槛管，改前改后结果一样。
 
 **怎样认出应用**：每个应用的设置写成属性 `debug.cme.app.<应用 id>`。选输出口时知道 uid，顺手记下“会话号 → uid”；算音量时从输出描述（`+0x1ec`）拿到会话号，再对回 uid。
 
-**为什么只让给同一个会话**：直通口只有 1 路，DSP 也只有一路 PCM offload 的处理图。椒盐每首歌用同一个会话号，切歌时旧的直通口还没关，新歌就开不出直通，只能整首走混音。让同会话的旧口让位，新歌从头就直通；别的应用来抢时还是退回混音，不会互相关掉。把 `direct_pcm_out` 的 `maxOpenCount` 改成 2 试过：DSP 建不出第二路，新歌开头约 0.3 秒没声音，已放弃。
+**直通口怎样让位**：直通口只有 1 路，DSP 也只有一路 PCM offload 的处理图。椒盐每首歌用同一个会话号，切歌时旧的直通口还没关，新歌就开不出直通，只能整首走混音。让同会话的旧口让位，新歌从头就直通。别的应用来要时，占着的那个没在出声（例如暂停了）才让；正在出声的不让，后来的退回混音。被收走的播放器继续播放时会重新申请（椒盐、Tidal 都试过）。把 `direct_pcm_out` 的 `maxOpenCount` 改成 2 试过：DSP 建不出第二路，新歌开头约 0.3 秒没声音，已放弃。
 
 **已知**：一首歌自然放完、下一首采样率不同时，上一首缓冲里没放完的部分（不到 0.3 秒）可能被截掉，没实测。
 
@@ -303,6 +307,7 @@ bash scripts/build.sh 4.0.0
 - 接管杜比模块 1.5.6 的 88.2 kHz 直通和切歌让位，加上开机失败自动停用
 - 扬声器直通的音量自动补偿，可微调
 - KernelSU 设置页面：每个播放器的走法和音量、Tidal 24 位输出
+- 实验室功能：选中的播放器 44.1 / 48 kHz 也直通（默认关）；暂停的播放器让出直通口
 - 支持 KernelSU 在线更新
 
 ### v3.2.1 · versionCode 30201
@@ -452,7 +457,7 @@ When a player requests direct output (for example Direct PCM in Salt Player), th
 - Direct output bypasses Dolby and the phone's own effects, exactly like the stock 96 kHz path.
 - It used to live in the [Dolby module](https://github.com/Andrea-lyz/dolby-pjz110-fix) 1.5.6. While that version is installed it keeps providing the same files; this module recognises them, adds nothing, the switch in the Dolby module applies, and there is no volume compensation. The first installation takes over that switch.
 
-**Settings page and players.** Open the module in the KernelSU manager. Each player can be set to 直通 (direct) or 默认 (stock behaviour); direct sends its stereo PCM from 88.2 kHz up straight to the speaker, starting with the next track, even if the player never asks for it. Its volume can follow the common setting, have its own offset of −12 to 12 dB, or not be compensated, and is audible at once. The page also shows how the current track is played, and Tidal's card has a switch for its own float output, which is off by default and makes Tidal cut 24-bit tracks to 16 bits; changing it stops Tidal. Dolby, multichannel, 44.1/48 kHz, offload, games, headphones, Bluetooth and USB are never rerouted. If no direct output is free, the original request is repeated and the result is the stock one. The settings are stored in `apps.conf` as `package route volume`, for example `com.aspiro.tidal direct 4`; upgrades keep them, and manual edits apply after a reboot.
+**Settings page and players.** Open the module in the KernelSU manager. Each player can be set to 直通 (direct) or 默认 (stock behaviour); direct sends its stereo PCM from 88.2 kHz up straight to the speaker, once you skip to another track (some players need two skips, and Tidal keeps its output while songs of the same format follow each other), even if the player never asks for it. Its volume can follow the common setting, have its own offset of −12 to 12 dB, or not be compensated, and is audible at once. The page also shows how the current track is played, and Tidal's card has a switch for its own float output, which is off by default and makes Tidal cut 24-bit tracks to 16 bits; changing it stops Tidal. There is only one direct output: a paused player gives it up to the one that wants to play, one that is audible keeps it. An experimental switch on the 关于 page (off by default) lets chosen players send 44.1/48 kHz direct as well; those songs lose Dolby and the phone's effects, and the speaker hardware still runs at 48 kHz. The system's own thresholds stay as they are, so calls, other apps and other devices are unaffected, and nothing is rerouted while the phone rings or is in a call. Dolby, multichannel, otherwise 44.1/48 kHz, offload, games, headphones, Bluetooth and USB are never rerouted. If no direct output is free, the original request is repeated and the result is the stock one. The settings are stored in `apps.conf` as `package route volume`, for example `com.aspiro.tidal direct 4`; upgrades keep them, and manual edits apply after a reboot.
 
 **Volume on the speaker.** The mixer path runs through Dolby and the phone's own effects, which raise quiet passages and hold back loud ones. Direct output does neither, so it usually sounds quieter. Measured with the phone's microphone, the median difference is about 4 dB at volume steps 45 and 74 (of 160), 1 dB at 100 and −2 dB at 120, but it varies from −6 to +11 dB with the content, so compensation can only bring most songs close. It adds 4 dB up to step 74, less above that and nothing from step 120. `DIRECT_VOLUME` in `config.conf`: `0` automatic (default), a whole number from `-12` to `12` for an extra offset in dB, `off` for none; changes on the settings page apply at once, manual edits after a reboot. It only affects direct output that plays solely through the speaker and never exceeds full volume.
 
@@ -579,6 +584,7 @@ Generated source copies, fingerprints, manifests, logs and policy XML files are 
 - Renamed to “ColorOS 音乐增强” with the ID `coloros_music_enhance`; takes over the settings of the old ID and retires it
 - Takes over 88.2 kHz direct output and same-session handover from Dolby module 1.5.6, with automatic back-out after failed boots
 - Automatic, adjustable volume compensation for direct output on the speaker
+- Experimental, off by default: 44.1/48 kHz direct output for chosen players; a paused player gives up the direct output
 - Supports KernelSU online updates
 
 ### v3.2.1 · versionCode 30201

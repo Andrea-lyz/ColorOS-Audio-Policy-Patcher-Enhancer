@@ -59,6 +59,9 @@ on_install() {
       sed -i "s/^DIRECT_VOLUME=.*/DIRECT_VOLUME=$volume/" "$MODPATH/config.conf" || abort "! 无法保留直通音量设置" ;;
   esac
 
+  if grep -q '^LAB_DIRECT_ALL=1' "$INSTALLED/config.conf" 2>/dev/null; then
+    sed -i 's/^LAB_DIRECT_ALL=.*/LAB_DIRECT_ALL=1/' "$MODPATH/config.conf" || abort "! 无法保留实验室功能设置"
+  fi
   template=$(sed -n 's/^POLICY_TEMPLATE=\([a-z]*\).*/\1/p' "$INSTALLED/config.conf" 2>/dev/null | tail -n 1)
   case "$template" in
     qqmusic|heytap|netease)

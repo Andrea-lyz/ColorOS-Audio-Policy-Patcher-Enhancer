@@ -17,7 +17,7 @@ apps_valid_volume() {
 apps_rows() (
     tr -d '\r' < "$MODDIR/apps.conf" 2>/dev/null | awk '
         /^[ \t]*(#|$)/ { next }
-        NF == 3 && $1 ~ /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$/ && $2 ~ /^(direct|default)$/ &&
+        NF == 3 && $1 ~ /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$/ && $2 ~ /^(direct|all|default)$/ &&
             $3 ~ /^(global|off|[0-9]|-[1-9]|-?1[0-2])$/ {
             if (!($1 in row)) order[++n] = $1
             row[$1] = 1; route[$1] = $2; volume[$1] = $3
@@ -25,10 +25,19 @@ apps_rows() (
         END { for (i = 1; i <= n; i++) print order[i], route[order[i]], volume[order[i]] }'
 )
 
-# route volume -> property value: bit 0 direct, bit 1 own volume in bits 8-15 (+64; 0 = off)
+# LAB_DIRECT_ALL in config.conf: 1 lets "all" mean every rate, otherwise it is the same as "direct"
+apps_lab() (
+    value=$(sed -n 's/^LAB_DIRECT_ALL=\([01]\).*/\1/p' "$MODDIR/config.conf" 2>/dev/null | tail -n 1)
+    printf '%s\n' "${value:-0}"
+)
+
+# route volume -> property value: bit 0 direct, bit 2 from 44.1 kHz, bit 1 own volume in bits 8-15 (+64; 0 = off)
 apps_value() (
     value=0
-    [ "$1" != direct ] || value=1
+    case "$1" in
+        direct) value=1 ;;
+        all) if [ "$(apps_lab)" = 1 ]; then value=5; else value=1; fi ;;
+    esac
     case "$2" in
         global) ;;
         off) value=$((value + 2)) ;;

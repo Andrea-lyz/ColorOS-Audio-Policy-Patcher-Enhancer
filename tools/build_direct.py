@@ -9,6 +9,7 @@ import hashlib, os, pathlib, re, shutil, struct, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CAVE, HOOK, ROUTE = 0xd7380, 0xb553c, 0x4b048
+EFFECTS, OPEN, TAKEOVER = 0x815c4, 0x4f308, 0x4f538
 SEGMENT = 0x40 + 2 * 56          # program header of the executable segment
 
 
@@ -33,6 +34,12 @@ def patches(code):
     """(file offset, stock bytes, new bytes) of the added code."""
     return [
         (ROUTE, bytes.fromhex("20013fd6"), struct.pack("<I", 0x94000000 | (CAVE + 4 - ROUTE) // 4)),
+        (EFFECTS, bytes.fromhex("00013fd6"), struct.pack("<I", 0x94000000 | (CAVE + 8 - EFFECTS) // 4)),
+        (OPEN, bytes.fromhex("c80240b9"), struct.pack("<I", 0x94000000 | (CAVE + 12 - OPEN) // 4)),
+        # ldr w0,[sp,#0x44]; bl takeover; tbz w0,#0,0x4f444; b 0x4f590; nop
+        (TAKEOVER, bytes.fromhex("40fe82d2010340f9f7d241b92081b2f28047cff2"),
+         struct.pack("<5I", 0xb94047e0, 0x94000000 | (CAVE + 16 - TAKEOVER - 4) // 4,
+                     0x36000000 | ((0x4f444 - TAKEOVER - 8) // 4 & 0x3fff) << 5, 0x14000000 | (0x4f590 - TAKEOVER - 12) // 4, 0xd503201f)),
         (HOOK, bytes.fromhex("0041201e"), struct.pack("<I", 0x94000000 | (CAVE - HOOK) // 4)),
         (CAVE, bytes(len(code)), code),
         # Extend the executable segment to the end of its page, so that it covers the added code.
@@ -59,6 +66,9 @@ def octal(data):
 
 COMMENTS = {
     ROUTE: "0x4b048: blr x9 -> bl 0xd7384 (asking for an output once the device is known)",
+    EFFECTS: "0x815c4: blr x8 -> bl 0xd7388 (the effects code looks at the request)",
+    OPEN: "0x4f308: ldr w8,[x22] -> bl 0xd738c (the rate check while effects are on)",
+    TAKEOVER: "0x4f538: close the open direct output if it is the same session or silent (bl 0xd7390)",
     HOOK: "0xb553c: fmov s0,s8 -> bl 0xd7380 (the volume in dB on its way to the output)",
     CAVE: "0xd7380: the added code, see tools/direct.S",
     SEGMENT + 0x20: "Executable segment up to the end of its page, to cover the added code",

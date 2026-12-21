@@ -115,6 +115,7 @@ case "$1" in
         printf 'status=%s\n' "$(direct_status "$boot_id")"
         printf 'direct=%s\n' "$(direct_setting)"
         printf 'volume=%s\n' "$(direct_volume_setting)"
+        printf 'lab=%s\n' "$(apps_lab)"
         printf 'tidal=%s\n' "$(tidal_state)"
         dolby=${POLICY_MODULES:-/data/adb/modules}/dolby_pjz110_fix/module.prop
         printf 'dolby=%s\n' "$(sed -n 's/^version=//p' "$dolby" 2>/dev/null)"
@@ -127,7 +128,7 @@ case "$1" in
     playing) playing ;;
     app)
         apps_valid_package "$2" || exit 2
-        case "$3" in direct|default) ;; *) exit 2 ;; esac
+        case "$3" in direct|all|default) ;; *) exit 2 ;; esac
         apps_valid_volume "$4" || exit 2
         apps_save "$2" "$3" "$4" && apps_set_property "$2" "$3" "$4" && nudge ;;
     remove)
@@ -142,6 +143,9 @@ case "$1" in
     direct)
         case "$2" in 0|1) ;; *) exit 2 ;; esac
         set_option DIRECT_88K "$2" ;;
+    lab)
+        case "$2" in 0|1) ;; *) exit 2 ;; esac
+        set_option LAB_DIRECT_ALL "$2" && apps_apply ;;
     policy)
         case "$2" in add|remove) ;; *) exit 2 ;; esac
         apps_valid_package "$3" || exit 2
