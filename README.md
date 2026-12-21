@@ -19,6 +19,7 @@
 - 开机时先准备全部目标，再注册 NoMount 规则；准备失败时不交付旧产物
 - 系统策略生成标准 `system/system_ext/etc/` 目录树，在线 `/data` 策略显式注册 NoMount 规则；不生成真实策略挂载
 - 88.2 kHz 起直通，同一播放器切换采样率时直通不断；`config.conf` 里可关，系统版本不匹配时自动跳过，不影响策略部分
+- 扬声器直通的音量按档位自动补偿，可微调或关掉
 - 带 `updateJson`，新版会在 KernelSU 管理器里提示更新
 
 ## 兼容性与验证范围
@@ -100,7 +101,24 @@ OTA、云控文件更新和包名修改均在下次开机检查并重建。`serv
 - 默认打开。`config.conf` 的 `DIRECT_88K` 改成 `0` 可关，重启生效；升级时保留设置。
 - 44.1 / 48 kHz 照系统原样走混音；不申请直通或硬件解码（offload）的播放器不受影响。
 - 直通的声音不经过杜比和手机自带音效，和系统原来的 96 kHz 直通一样。
-- 这部分原来在[杜比模块](https://github.com/Andrea-lyz/dolby-pjz110-fix) 1.5.6 里。杜比模块还是 1.5.6 时由它提供，本模块认出来就不重复挂，状态显示“由旧版杜比模块提供”，开关也以它的 `config.conf` 为准。第一次安装本模块时会沿用杜比模块里的开关。
+- 这部分原来在[杜比模块](https://github.com/Andrea-lyz/dolby-pjz110-fix) 1.5.6 里。杜比模块还是 1.5.6 时由它提供，本模块认出来就不重复挂，状态显示“由旧版杜比模块提供”，开关也以它的 `config.conf` 为准，也没有下面的音量补偿。第一次安装本模块时会沿用杜比模块里的开关。
+
+### 扬声器直通的音量
+
+混音那路经过杜比和手机自带音效，轻的声音会被抬高、响的会被压低；直通没有这一步，平时听着就偏小。同一段测试音用手机麦克风录下来比较（椒盐音乐，扬声器，K 加权）：
+
+| 音量档位（满 160） | 混音比直通响多少（随内容变化） | 中位数 | 自动补偿 |
+|---|---|---|---|
+| 45 | 2.5 ～ 11.2 dB | 约 4 dB | 4 dB |
+| 74 | −0.9 ～ 8.1 dB | 约 4 dB | 4 dB |
+| 100 | −4.6 ～ 5.7 dB | 约 1 dB | 1.8 dB |
+| 120 | −5.9 ～ 4.0 dB | 约 −2 dB | 不加 |
+
+差值随歌曲内容变化，补偿只能让多数歌接近，做不到首首一样；混音多出来的低音也补不回来。很响的歌在 74 档会比混音响 5 dB 左右。
+
+- `config.conf` 的 `DIRECT_VOLUME`：`0` 自动（默认）；`-12` 到 `12` 的整数，在自动的基础上再加减几 dB；`off` 不补偿。改完重启生效，升级时保留。
+- 只对“设备只有扬声器的直通输出”有效，耳机、蓝牙、USB、硬件解码和混音都不变。补偿后不超过满音量（0 dB），不会因此削顶；档位越高一定越响。
+- 想边听边调：`setprop debug.cme.direct_volume 3`，再按一下音量键就能听到，重启后回到 `config.conf` 的值。
 
 ### 改了什么
 
@@ -110,6 +128,9 @@ OTA、云控文件更新和包名修改均在下次开机检查并重建。`serv
 | `/system/lib64/libaudiopolicymanagerdefault.so` | `openDirectOutput` | `0x4f310` | `cmp w8,#0x177` | `#0x158` | 有“不能 offload 的音效”（手机自带的 OplusAudioX）开着就不给直通，OPLUS 只豁免 96k 起；从 44.1k 切到 88.2k 时上一首还在混音上，它就开着 |
 | 同上 | `openDirectOutput` | `0x4f2b0` | `b.ne` | `b` | 直通口满了时，OPLUS 对 `direct_pcm_out` 直接拒绝；改成和 AOSP 一样让旧的那一路让位 |
 | 同上 | `openDirectOutput` | `0x4f538` | 只打 ALOGV 日志 | 比较会话号 | 旧输出口的会话号（`+0x1ec`）和新请求相同才关掉它，否则照原样退回混音 |
+| 同上 | `checkAndSetVolume` | `0xb553c` | `fmov s0,s8` | `bl 0xd7380` | 把算好的 dB 交给输出之前，先过一遍补偿 |
+| 同上 | 代码段末尾的空位 | `0xd7380` | 全 0 | 192 字节代码 | 音量补偿，源码在 `tools/direct_volume.S` |
+| 同上 | 程序头 | `0xd0` | `0xa9380` | `0xaa000` | 把可执行段延到页尾，盖住新加的代码 |
 
 两处门槛按 `采样率 >> 8` 比较，改完都是 88064：88.2k 和 96k 一样，44.1k / 48k 不变。
 
@@ -141,6 +162,7 @@ dumpsys media.audio_flinger | grep -E '^Output thread|Sample rate:'
 
 - 扩展库里在 `handlePcmDirectOutputEffects` 找 `lsr w8, w8, #8; cmp w8, #0x176; b.hi`。
 - 本体里在 `openDirectOutput` 找 `lsr w8, w8, #8; cmp w8, #0x177; b.hs`；打印 `can't open new direct pcm output for session` 之前的 `cmp w24, #0x1; b.ne`（目标是 AOSP 让位循环）；让位循环里打印 `closeOutput %d to prioritize` 的 ALOGV 那段（换成会话号比较，偏移看复用直通口时和 `[sp,#0x44]` 比较的那个字段）。
+- 音量：在 `checkAndSetVolume` 里找最后把 dB 交给 `outputDesc->setVolume`（虚表 `+0x60`）的 `fmov s0, s8`，确认当时输出描述、设备集合各在哪个寄存器，输出标志看 `releaseOutput` 怎么判断 DIRECT；改 `tools/direct_volume.S` 和 `tools/build_direct.py` 里的地址，再用 `python tools/build_direct.py --write <原厂库目录>` 写进脚本并得到新的校验值。
 - 更新 `common/direct.sh` 的校验值和十进制偏移（代码段文件偏移等于地址），用 `DIRECT_STOCK_DIR=<两个原厂库所在目录> python3 tests/test_direct.py` 核对，再上真机。
 
 ## 日志与检查
@@ -185,7 +207,7 @@ python3 tests/test_direct.py
 bash scripts/build.sh 4.0.0
 ```
 
-`tests/test_policy.py` 支持合成策略用例及可选的本地设备 XML 回归；本地回归用于检查生成逻辑，不能替代启用模块后的设备验收。`tests/test_direct.py` 用仿造的库检查 88.2 kHz 直通和安装搬家；原厂库不能公开，`DIRECT_STOCK_DIR` 指向它们时才核对真实校验值。
+`tests/test_policy.py` 支持合成策略用例及可选的本地设备 XML 回归；本地回归用于检查生成逻辑，不能替代启用模块后的设备验收。`tests/test_direct.py` 用仿造的库检查 88.2 kHz 直通和安装搬家；原厂库不能公开，`DIRECT_STOCK_DIR` 指向它们时才核对真实校验值。`tests/test_direct_volume.py` 用 unicorn 模拟器逐条执行音量补偿的机器码（没装 unicorn 就跳过）；设了 `NDK_BIN` 时还会核对脚本里的字节和源码编译结果一致。
 
 构建产物为 `dist/ColorOS-Audio-Policy-Patcher-Enhancer-v4.0.0.zip`，对应 `version=4.0.0`、`versionCode=40000`。仅打包运行文件，不包含 `skip_mount`、生成的策略目录树、文档、测试和本地排查数据。
 
@@ -207,15 +229,18 @@ bash scripts/build.sh 4.0.0
 ├── common/
 │   ├── policy.sh              # 共享配置、目标、缓存与补丁流程
 │   ├── nomount.sh             # NoMount 接口、源保护和交付
-│   ├── direct.sh              # 88.2 kHz 直通
+│   ├── direct.sh              # 88.2 kHz 直通和直通音量
 │   ├── policy_xml.awk         # XML 结构/版本检查与模板克隆
 │   ├── patch_multimedia.sh    # Multimedia 入口
 │   └── patch_meta_audio.sh    # MetaAudio 入口
 ├── scripts/build.sh           # 本地/CI 共用的运行时白名单打包
 ├── tests/test_policy.py       # 合成用例与可选本地设备 XML 回归
 ├── tests/test_direct.py       # 88.2 kHz 直通与安装搬家
+├── tests/test_direct_volume.py # 模拟执行音量补偿的机器码
+├── tools/direct_volume.S      # 音量补偿源码
+├── tools/build_direct.py      # 编译上面的源码并写进 direct.sh
 ├── tools/update_json.py       # 在线更新用的 update.json
-├── config.conf                # 88.2 kHz 直通开关
+├── config.conf                # 88.2 kHz 直通开关和直通音量
 ├── customize.sh               # 安装/升级及包名保留
 ├── post-fs-data.sh            # 只清理旧交付文件并记录本次启动
 ├── post-mount.sh              # NoMount 初始化后准备并交付策略
@@ -251,6 +276,7 @@ bash scripts/build.sh 4.0.0
 
 - 改名为“ColorOS 音乐增强”，ID 改为 `coloros_music_enhance`，自动从旧 ID 搬走设置并卸载旧版
 - 接管杜比模块 1.5.6 的 88.2 kHz 直通和切歌让位，加上开机失败自动停用
+- 扬声器直通的音量自动补偿，可微调
 - 支持 KernelSU 在线更新
 
 ### v3.2.1 · versionCode 30201
@@ -313,6 +339,7 @@ The policy part clones existing OEM entries for configured apps, independently p
 - Prepares all targets before registering NoMount rules, without delivering stale output after failure
 - Publishes system policy files in the standard module tree and registers online `/data` files explicitly through NoMount; creates no real policy mounts
 - Direct output from 88.2 kHz, kept when one player changes sample rate between tracks; can be switched off in `config.conf` and is skipped on unsupported builds without affecting the policies
+- Automatic volume compensation for direct output on the speaker, adjustable or off
 - Carries `updateJson`, so KernelSU offers new versions
 
 ## Compatibility and validation scope
@@ -393,7 +420,9 @@ When a player requests direct output (for example Direct PCM in Salt Player), th
 - On by default. Set `DIRECT_88K=0` in `config.conf` and reboot to turn it off; upgrades keep the setting.
 - 44.1 / 48 kHz still use the mixer, and players that request neither direct output nor offload are unaffected.
 - Direct output bypasses Dolby and the phone's own effects, exactly like the stock 96 kHz path.
-- It used to live in the [Dolby module](https://github.com/Andrea-lyz/dolby-pjz110-fix) 1.5.6. While that version is installed it keeps providing the same files; this module recognises them, adds nothing, and the switch in the Dolby module applies. The first installation takes over that switch.
+- It used to live in the [Dolby module](https://github.com/Andrea-lyz/dolby-pjz110-fix) 1.5.6. While that version is installed it keeps providing the same files; this module recognises them, adds nothing, the switch in the Dolby module applies, and there is no volume compensation. The first installation takes over that switch.
+
+**Volume on the speaker.** The mixer path runs through Dolby and the phone's own effects, which raise quiet passages and hold back loud ones. Direct output does neither, so it usually sounds quieter. Measured with the phone's microphone, the median difference is about 4 dB at volume steps 45 and 74 (of 160), 1 dB at 100 and −2 dB at 120, but it varies from −6 to +11 dB with the content, so compensation can only bring most songs close. It adds 4 dB up to step 74, less above that and nothing from step 120. `DIRECT_VOLUME` in `config.conf`: `0` automatic (default), a whole number from `-12` to `12` for an extra offset in dB, `off` for none; reboot to apply. It only affects direct output that plays solely through the speaker and never exceeds full volume. To tune by ear, run `setprop debug.cme.direct_volume 3` and press a volume key; the value lasts until the reboot.
 
 `common/direct.sh` runs at post-mount, before audioserver starts. It checks the SHA-256 of both libraries, patches copies of the phone's own files, checks the result and delivers both or neither through NoMount rules. The patched instructions are listed in the Chinese section above. System files are never modified; disabling the switch or the module and rebooting restores the stock behaviour.
 
@@ -443,7 +472,7 @@ python3 tests/test_direct.py
 bash scripts/build.sh 4.0.0
 ```
 
-`tests/test_policy.py` supports synthetic policy cases and optional locally saved device XML. Local regression checks validate generation logic and do not replace device acceptance with the module enabled. `tests/test_direct.py` checks the 88.2 kHz part and migration against synthetic libraries; the stock ones cannot be published, so their hashes are only checked when `DIRECT_STOCK_DIR` points at them.
+`tests/test_policy.py` supports synthetic policy cases and optional locally saved device XML. Local regression checks validate generation logic and do not replace device acceptance with the module enabled. `tests/test_direct.py` checks the 88.2 kHz part and migration against synthetic libraries; the stock ones cannot be published, so their hashes are only checked when `DIRECT_STOCK_DIR` points at them. `tests/test_direct_volume.py` runs the added machine code in the unicorn emulator (skipped without it) and, with `NDK_BIN` set, checks that the script holds the bytes assembled from `tools/direct_volume.S`.
 
 The output is `dist/ColorOS-Audio-Policy-Patcher-Enhancer-v4.0.0.zip`, with `version=4.0.0` and `versionCode=40000`. Only runtime files are packaged; `skip_mount`, generated delivery trees, documentation, tests and local diagnostics are excluded.
 
@@ -465,15 +494,18 @@ Source tree:
 ├── common/
 │   ├── policy.sh              # Shared configuration, targets, cache and patch flow
 │   ├── nomount.sh             # NoMount API, source protection and delivery
-│   ├── direct.sh              # Direct output from 88.2 kHz
+│   ├── direct.sh              # Direct output from 88.2 kHz and its volume
 │   ├── policy_xml.awk         # XML structure/version checks and template cloning
 │   ├── patch_multimedia.sh    # Multimedia entry point
 │   └── patch_meta_audio.sh    # MetaAudio entry point
 ├── scripts/build.sh           # Shared local/CI runtime allowlist packaging
 ├── tests/test_policy.py       # Synthetic and optional local device XML regression
 ├── tests/test_direct.py       # Direct output and migration tests
+├── tests/test_direct_volume.py # Emulates the volume compensation code
+├── tools/direct_volume.S      # Source of the volume compensation
+├── tools/build_direct.py      # Assembles it and updates direct.sh
 ├── tools/update_json.py       # update.json for online updates
-├── config.conf                # 88.2 kHz direct switch
+├── config.conf                # 88.2 kHz direct switch and direct volume
 ├── customize.sh               # Installation/upgrade and package-list preservation
 ├── post-fs-data.sh            # Clear previous delivery files and mark this boot
 ├── post-mount.sh              # Prepare and deliver after NoMount initialization
@@ -509,6 +541,7 @@ Generated source copies, fingerprints, manifests, logs and policy XML files are 
 
 - Renamed to “ColorOS 音乐增强” with the ID `coloros_music_enhance`; takes over the settings of the old ID and retires it
 - Takes over 88.2 kHz direct output and same-session handover from Dolby module 1.5.6, with automatic back-out after failed boots
+- Automatic, adjustable volume compensation for direct output on the speaker
 - Supports KernelSU online updates
 
 ### v3.2.1 · versionCode 30201

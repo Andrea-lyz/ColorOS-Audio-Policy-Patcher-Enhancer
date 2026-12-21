@@ -50,6 +50,12 @@ on_install() {
   done
 
   . "$MODDIR/common/policy.sh" || abort "! 策略辅助脚本缺失"
+  volume=$(sed -n 's/^DIRECT_VOLUME=\([^[:space:]#]*\).*/\1/p' "$INSTALLED/config.conf" 2>/dev/null | tail -n 1)
+  case "$volume" in
+    off|[-+0-9]|[-+0-9][0-9]|[-+][0-9][0-9])
+      sed -i "s/^DIRECT_VOLUME=.*/DIRECT_VOLUME=$volume/" "$MODPATH/config.conf" || abort "! 无法保留直通音量设置" ;;
+  esac
+
   . "$MODDIR/common/direct.sh" || abort "! 直通辅助脚本缺失"
   policy_nomount_ready || abort "! 请先启用 NoMount 元模块并重启，再安装本模块"
   packages=$(policy_packages "$MODPATH/packages.txt") || abort "! 包名配置无效，请检查 packages.txt"
@@ -73,6 +79,11 @@ on_install() {
     ui_print "* 88.2kHz 直通：设置为关闭，可在 config.conf 里打开"
   elif direct_supported; then
     ui_print "- 播放器申请直通时，88.2kHz 起直通（系统原本 96kHz 起），可在 config.conf 里关"
+    if [ "$(direct_volume_setting)" = off ]; then
+      ui_print "* 扬声器直通音量补偿：设置为关闭，可在 config.conf 里打开"
+    else
+      ui_print "- 扬声器直通按音量档位自动补偿音量，可在 config.conf 里微调或关"
+    fi
   else
     ui_print "* 系统音频库和适配的版本不同，88.2kHz 直通不改，其他功能照常"
   fi

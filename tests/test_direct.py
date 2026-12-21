@@ -8,13 +8,19 @@ to check the published hashes as well.
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+sys.dont_write_bytecode = True
+import build_direct  # noqa: E402
+
 EXT = "/system_ext/lib64/libaudiopolicyextimpl.so"
 APM = "/system/lib64/libaudiopolicymanagerdefault.so"
 XML = "/system_ext/etc/Multimedia_Daemon_List.xml"
@@ -25,6 +31,10 @@ PATCHES = {
           0x4f2b0: ("410b0054", "5a000014"),
           0x4f538: ("00" * 20, "e8ee41b9e94740b93f01086b01f8ff5412000014")},
 }
+# The volume part, which Dolby module 1.5.6 does not have; test_direct_volume.py runs its code.
+WRITTEN = dict(build_direct.shell_patches())
+VOLUME = {0xb553c: "0041201e", 0xd7380: "00" * 192, 0xd0: "80930a0000000000" * 2}
+PATCHES[APM].update({offset: (old, WRITTEN[offset].hex()) for offset, old in VOLUME.items()})
 FAKE_NM = r'''#!/usr/bin/env python3
 import os, pathlib, sys
 base = pathlib.Path(os.environ["TEST_API"])
@@ -74,7 +84,12 @@ DIRECT_ROOT=$TEST_ROOT
 direct_set_label() { :; }
 direct_label_ok() { :; }
 direct_audio_pid() { head -n 1 "$TEST_API/audio" 2>/dev/null; }
-getprop() { printf '1\n'; }
+direct_resetprop() { printf '%s=%s\n' "$1" "$2" >> "$TEST_API/props"; }
+getprop() {
+    if [ "$1" = sys.boot_completed ]; then printf '1\n'
+    else sed -n "s/^$1=//p" "$TEST_API/props" 2>/dev/null | tail -n 1
+    fi
+}
 # every sleep moves on to the next recorded audioserver pid
 sleep() { [ "$(wc -l < "$TEST_API/audio")" -lt 2 ] || sed -i 1d "$TEST_API/audio"; }
 '''
@@ -96,7 +111,7 @@ class Base(unittest.TestCase):
         (self.api / "bin/nm").chmod(0o755)
         self.stock, self.patched = {}, {}
         for target, changes in PATCHES.items():
-            data = bytearray(os.urandom(64) * (350000 // 64))
+            data = bytearray(os.urandom(64) * (0xd8000 // 64))
             for offset, (old, _) in changes.items():
                 data[offset:offset + len(old) // 2] = bytes.fromhex(old)
             self.stock[target] = bytes(data)
@@ -104,6 +119,10 @@ class Base(unittest.TestCase):
                 data[offset:offset + len(new) // 2] = bytes.fromhex(new)
             self.patched[target] = bytes(data)
             self.system(target, self.stock[target])
+        old = bytearray(self.patched[APM])
+        for offset, before in VOLUME.items():
+            old[offset:offset + len(before) // 2] = bytes.fromhex(before)
+        self.dolby_files = {EXT: self.patched[EXT], APM: bytes(old)}
         self.system(XML, (ROOT / "tests/fixtures/multimedia_stock_20260805.xml").read_bytes())
         self.boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
         self.env = dict(os.environ, POLICY_NOMOUNT_MODULE=str(self.api),
@@ -124,7 +143,7 @@ class Base(unittest.TestCase):
         library = where / "common/policy.sh"
         library.write_text(library.read_text().replace("policy_prepare() (", "policy_prepare_host() (") + HOST_POLICY + HOST_PREPARE)
         hashes = "".join(f"DIRECT_{key}_{kind}={sha(files[target])}\n" for key, target in (("EXT", EXT), ("APM", APM))
-                         for kind, files in (("STOCK", self.stock), ("OUT", self.patched)))
+                         for kind, files in (("STOCK", self.stock), ("OUT", self.patched), ("V156", self.dolby_files)))
         with (where / "common/direct.sh").open("a") as f:
             f.write(HOST_DIRECT + hashes)
         (where / "common/watch_atlas.sh").write_text("#!/bin/sh\nexit 0\n")
@@ -189,7 +208,7 @@ class DirectTests(Base):
             self.assertEqual((self.root / target.lstrip("/")).read_bytes(), self.stock[target])
         self.assertIn(XML, self.rules())
         self.assertTrue((self.state / "complete").exists())
-        self.assertEqual(self.status(), "88.2k直通已生效")
+        self.assertEqual(self.status(), "88.2k直通已生效，音量自动补偿")
         # a damaged copy is rebuilt from the stock file on the next boot
         (self.api / "rules").unlink()
         (self.mod / "direct" / EXT.rsplit("/", 1)[1]).write_bytes(b"damaged")
@@ -209,7 +228,7 @@ class DirectTests(Base):
         for target in (EXT, APM):
             file = self.work / "dolby" / target.rsplit("/", 1)[1]
             file.parent.mkdir(exist_ok=True)
-            file.write_bytes(self.patched[target])
+            file.write_bytes(self.dolby_files[target])
             lines.append(f"{target} -> {file}\n")
         (self.api / "rules").write_text("".join(lines))
         self.start()
@@ -221,6 +240,47 @@ class DirectTests(Base):
         self.start()
         self.assertEqual(self.status(), "88.2k直通由旧版杜比模块提供")
         self.assertEqual(len([t for t in self.rules() if "lib64" in t]), 2)
+
+    def props(self):
+        file = self.api / "props"
+        return file.read_text().splitlines() if file.exists() else []
+
+    def volume(self, value):
+        file = self.mod / "config.conf"
+        file.write_text(re.sub(r"(?m)^DIRECT_VOLUME=.*$", f"DIRECT_VOLUME={value}", file.read_text()))
+        (self.api / "rules").unlink(missing_ok=True)
+        (self.api / "props").unlink(missing_ok=True)
+        (self.state / "direct.try").unlink(missing_ok=True)
+        self.start()
+        self.assertEqual(self.record()[1], "active")
+        return self.props(), self.status().removeprefix("88.2k直通已生效")
+
+    def test_volume_setting(self):
+        auto = "，音量自动补偿"
+        for value, prop, text in (("0", 0, auto), ("3", 3, auto + "+3dB"), ("+12", 12, auto + "+12dB"),
+                                  ("-4", -4, auto + "-4dB"), ("-12  # louder", -12, auto + "-12dB"), ("off", -100, "")):
+            with self.subTest(value=value):
+                self.assertEqual(self.volume(value), ([f"debug.cme.direct_volume={prop}"], text))
+        self.assertNotIn("DIRECT_VOLUME", (self.mod / "enhance.log").read_text())
+
+    def test_invalid_volume_setting_falls_back_to_automatic(self):
+        for value in ("13", "-13", "100", "1.5", "on", "$(reboot)", "--3"):
+            with self.subTest(value=value):
+                (self.mod / "enhance.log").unlink(missing_ok=True)
+                self.assertEqual(self.volume(value), (["debug.cme.direct_volume=0"], "，音量自动补偿"))
+                self.assertIn("DIRECT_VOLUME is not off or -12..12", (self.mod / "enhance.log").read_text())
+        self.assertEqual(self.volume("")[0], ["debug.cme.direct_volume=0"])
+
+    def test_direct_still_works_when_the_property_cannot_be_set(self):
+        with (self.mod / "common/direct.sh").open("a") as f:
+            f.write("\ndirect_resetprop() { return 1; }\n")
+        self.assertEqual(self.volume("off"), ([], "，音量自动补偿"))
+        self.assertIn("stays automatic", (self.mod / "enhance.log").read_text())
+
+    def test_no_volume_property_without_our_own_delivery(self):
+        self.setting(0)
+        self.start()
+        self.assertEqual(self.props(), [])
 
     def test_other_system_build_only_skips_direct(self):
         self.system(APM, self.stock[APM] + b"newer build")
@@ -277,7 +337,7 @@ class DirectTests(Base):
         self.assertEqual((self.state / "direct.try").read_text(), "1\n")
         self.confirm(999)
         self.assertFalse((self.state / "direct.try").exists())
-        self.assertEqual(self.status(), "88.2k直通已生效")
+        self.assertEqual(self.status(), "88.2k直通已生效，音量自动补偿")
 
     def test_one_audioserver_restart_is_tolerated(self):
         self.start()
@@ -311,7 +371,7 @@ class DirectTests(Base):
             self.assertEqual(result.returncode, 0, result.stderr)
             return (self.mod / "module.prop").read_text()
         text = prop()
-        self.assertIn("状态: 策略已就绪；88.2k直通已生效\n", text)
+        self.assertIn("状态: 策略已就绪；88.2k直通已生效，音量自动补偿\n", text)
         self.assertIn("\nupdateJson=https://", text)
         legacy = self.work / "modules/SaltMusicEnhance"
         legacy.mkdir()
@@ -339,9 +399,12 @@ class DirectTests(Base):
             self.assertIn(f"DIRECT_{key}_STOCK={sha(data)}\n", source)
             for offset, (old, new) in PATCHES[target].items():
                 if offset != 0x4f538:
-                    self.assertEqual(data[offset:offset + 4].hex(), old)
+                    self.assertEqual(data[offset:offset + len(old) // 2].hex(), old)
                 data[offset:offset + len(new) // 2] = bytes.fromhex(new)
             self.assertIn(f"DIRECT_{key}_OUT={sha(data)}\n", source)
+        for offset, before in VOLUME.items():
+            data[offset:offset + len(before) // 2] = bytes.fromhex(before)
+        self.assertIn(f"DIRECT_APM_V156={sha(data)}\n", source)
 
 
 class InstallTests(Base):
@@ -372,12 +435,19 @@ class InstallTests(Base):
         (self.modules / "dolby_pjz110_fix/config.conf").write_text(f"AC4_MC=1\nDIRECT_88K={value}\n")
 
     def direct(self):
-        return (self.new / "config.conf").read_text().splitlines()[-1]
+        return self.option("DIRECT_88K")
+
+    def option(self, name):
+        lines = [x for x in (self.new / "config.conf").read_text().splitlines() if x.startswith(name + "=")]
+        self.assertEqual(len(lines), 1)
+        return lines[0]
 
     def test_clean_install(self):
         text = self.install()
         self.assertEqual(self.direct(), "DIRECT_88K=1")
+        self.assertEqual(self.option("DIRECT_VOLUME"), "DIRECT_VOLUME=0")
         self.assertIn("88.2kHz 起直通", text)
+        self.assertIn("自动补偿音量", text)
         self.assertNotIn("旧版 Salt Music", text)
         self.assertIn(f"{self.modules}/coloros_music_enhance/packages.txt", text)
 
@@ -416,6 +486,18 @@ class InstallTests(Base):
         self.assertIn("com.own.player", (self.new / "packages.txt").read_text())
         self.assertEqual(self.direct(), "DIRECT_88K=0")
         self.assertIn("设置为关闭", text)
+
+    def test_volume_setting_survives_an_upgrade(self):
+        own = self.modules / "coloros_music_enhance"
+        own.mkdir()
+        (own / "packages.txt").write_text("com.own.player\n")
+        for value, kept in (("off", "off"), ("-3", "-3"), ("+12", "+12"), ("7", "7"), ("a/b&c", "0")):
+            with self.subTest(value=value):
+                shutil.copy(ROOT / "config.conf", self.new)
+                (own / "config.conf").write_text(f"DIRECT_88K=1\nDIRECT_VOLUME={value}\n")
+                text = self.install()
+                self.assertEqual(self.option("DIRECT_VOLUME"), f"DIRECT_VOLUME={kept}")
+                self.assertEqual("音量补偿：设置为关闭" in text, value == "off")
 
     def test_first_install_keeps_the_choice_made_in_the_dolby_module(self):
         self.dolby(0)

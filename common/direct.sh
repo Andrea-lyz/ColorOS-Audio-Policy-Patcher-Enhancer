@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # shellcheck shell=sh
-# Direct playback from 88.2 kHz up. Independent of the XML policies: neither side stops the other.
+# Direct playback from 88.2 kHz up, and its volume on the speaker. Independent of the XML policies: neither side stops the other.
 # Two system libraries gate direct output at 96 kHz; patched copies are delivered through NoMount.
 # File offsets, original instructions and reasons are in README.md ("88.2 kHz 直通").
 # audioserver maps both libraries at start, so they can only be delivered before it runs.
@@ -10,32 +10,64 @@ DIRECT_APM=/system/lib64/libaudiopolicymanagerdefault.so
 DIRECT_EXT_STOCK=a7fb4dbdbb173668d2962ddc2b9223441e164aeafd0a89dc670c17d61f15c2d0
 DIRECT_EXT_OUT=b1297128187a15cd361a3e5b859d4b0e6cede362b99f3d844facc2c8e38c1352
 DIRECT_APM_STOCK=dd5f4c206c9a4f128485ea2178214791b9fe5ad73d4620e9bd725a80a54023f8
-DIRECT_APM_OUT=1f7cbca8f48dc7ea6a6e505517938256af7edf1344c8cabbf76e3483a715f33f
+DIRECT_APM_OUT=670c7be966471b96a34a117428dff543aca4a53b68040ef4e97dd96be5fa748c
+# What Dolby module 1.5.6 delivers: the same without the volume part
+DIRECT_APM_V156=1f7cbca8f48dc7ea6a6e505517938256af7edf1344c8cabbf76e3483a715f33f
 DIRECT_LABEL=u:object_r:system_lib_file:s0
 
-# Host tests override these three.
+# Read by the added code each time the volume is applied: -12..12 dB on top of the automatic gain,
+# anything else switches the compensation off, missing means 0.
+DIRECT_VOLUME_PROP=debug.cme.direct_volume
+
+# Host tests override these four.
 direct_audio_pid() { pidof audioserver 2>/dev/null | awk '{print $1}'; }
 direct_set_label() { chown 0:0 "$1" && /system/bin/chcon "$DIRECT_LABEL" "$1"; }
 direct_label_ok() { [ "$(/system/bin/stat -c %C "$1" 2>/dev/null)" = "$DIRECT_LABEL" ]; }
+# setprop would deadlock the boot at this stage, so write the property directly.
+direct_resetprop() (
+    for tool in "$(command -v resetprop)" /data/adb/ksu/bin/resetprop /data/adb/ap/bin/resetprop; do
+        if [ -x "$tool" ]; then "$tool" -n "$1" "$2"; return; fi
+    done
+    return 1
+)
 
 direct_setting() {
     direct_value=$(sed -n 's/^DIRECT_88K=\([01]\).*/\1/p' "$MODDIR/config.conf" 2>/dev/null | tail -n 1)
     printf '%s\n' "${direct_value:-1}"
 }
 
+# off or a whole number from -12 to 12
+direct_volume_setting() (
+    value=$(sed -n 's/^DIRECT_VOLUME=\([^[:space:]#]*\).*/\1/p' "$MODDIR/config.conf" 2>/dev/null | tail -n 1)
+    value=${value#+}
+    case "$value" in
+        off|[0-9]|-[0-9]|1[0-2]|-1[0-2]) printf '%s\n' "$value" ;;
+        '') printf '0\n' ;;
+        *) printf '0\n'; return 1 ;;
+    esac
+)
+
+direct_volume_apply() (
+    value=$(direct_volume_setting) || policy_log 'WARNING: DIRECT_VOLUME is not off or -12..12; using 0'
+    if [ "$value" = off ]; then value=-100; fi
+    direct_resetprop "$DIRECT_VOLUME_PROP" "$value" ||
+        policy_log "WARNING: could not set $DIRECT_VOLUME_PROP=$value; direct volume stays automatic"
+)
+
 direct_copy_path() { printf '%s/direct/%s\n' "$MODDIR" "${1##*/}"; }
 
-direct_visible() {
-    [ "$(policy_hash "$1$DIRECT_EXT")" = "$DIRECT_EXT_OUT" ] &&
-        [ "$(policy_hash "$1$DIRECT_APM")" = "$DIRECT_APM_OUT" ]
-}
+direct_visible() (
+    [ "$(policy_hash "$1$DIRECT_EXT")" = "$DIRECT_EXT_OUT" ] || return 1
+    apm=$(policy_hash "$1$DIRECT_APM")
+    [ "$apm" = "$DIRECT_APM_OUT" ] || [ "$apm" = "$DIRECT_APM_V156" ]
+)
 
 # Whether both libraries are the supported build, already patched or not.
 direct_supported() (
     ext=$(policy_hash "$DIRECT_EXT")
     apm=$(policy_hash "$DIRECT_APM")
     [ "$ext" = "$DIRECT_EXT_STOCK" ] || [ "$ext" = "$DIRECT_EXT_OUT" ] || return 1
-    [ "$apm" = "$DIRECT_APM_STOCK" ] || [ "$apm" = "$DIRECT_APM_OUT" ]
+    [ "$apm" = "$DIRECT_APM_STOCK" ] || [ "$apm" = "$DIRECT_APM_OUT" ] || [ "$apm" = "$DIRECT_APM_V156" ]
 )
 
 direct_ours() {
@@ -52,8 +84,14 @@ direct_remove() (
     done
 )
 
-# direct_put file offset count octal-bytes
-direct_put() { printf "$4" | dd of="$1" bs=1 seek="$2" count="$3" conv=notrunc 2>/dev/null; }
+# direct_put file offset count octal-bytes...
+direct_put() (
+    file=$1
+    seek=$2
+    count=$3
+    shift 3
+    for part in "$@"; do printf "$part"; done | dd of="$file" bs=1 seek="$seek" count="$count" conv=notrunc 2>/dev/null
+)
 
 direct_patch_ext() {
     # 0x4c9a4: cmp w8,#0x176 -> #0x157
@@ -66,7 +104,22 @@ direct_patch_apm() {
     # 0x4f2b0: b.ne -> b 0x4f418
     direct_put "$1" 324272 4 '\132\000\000\024' &&
     # 0x4f538: ldr w8,[x23,#0x1ec]; ldr w9,[sp,#0x44]; cmp w9,w8; b.ne 0x4f444; b 0x4f590
-    direct_put "$1" 324920 20 '\350\356\101\271\351\107\100\271\077\001\010\153\001\370\377\124\022\000\000\024'
+    direct_put "$1" 324920 20 '\350\356\101\271\351\107\100\271\077\001\010\153\001\370\377\124\022\000\000\024' &&
+    # volume: written by tools/build_direct.py --write
+    # 0xb553c: fmov s0,s8 -> bl 0xd7380 (the volume in dB on its way to the output)
+    direct_put "$1" 742716 4 '\221\207\000\224' &&
+    # 0xd7380: the added code, see tools/direct_volume.S
+    direct_put "$1" 881536 192 '\077\043\003\325\000\101\040\036\250\276\100\371\010\001\100\271\037\005\000\161\041\004\000\124'\
+        '\210\013\100\371\037\005\000\361\301\003\000\124\210\003\100\371\010\035\100\271\037\011\000\161'\
+        '\101\003\000\124\141\003\000\034\000\041\041\036\355\002\000\124\375\173\277\251\375\003\000\221'\
+        '\000\003\000\020\341\003\037\052\102\373\377\227\375\173\301\250\000\101\040\036\010\060\000\021'\
+        '\037\141\000\161\250\001\000\124\001\320\064\036\041\070\050\036\242\001\000\034\041\010\042\036'\
+        '\003\344\000\057\041\150\043\036\002\020\042\036\041\170\042\036\002\000\042\036\041\050\042\036'\
+        '\000\051\041\036\000\170\043\036\277\043\003\325\300\003\137\326\000\000\310\302\014\201\246\076'\
+        '\144\145\142\165\147\056\143\155\145\056\144\151\162\145\143\164\137\166\157\154\165\155\145\000' &&
+    # Executable segment up to the end of its page, to cover the added code
+    direct_put "$1" 208 16 '\000\240\012\000\000\000\000\000\000\240\012\000\000\000\000\000'
+    # volume end
 }
 
 # direct_build target expected-hash patch-function
@@ -124,6 +177,7 @@ direct_apply() (
         direct_record failed 'could not prepare the patched copies'
         return 1
     fi
+    direct_volume_apply
     # Without this counter on disk a boot failure could repeat forever.
     if ! printf '%s\n' "$((tries + 1))" > "$try" || ! sync; then
         direct_record failed 'could not write the boot counter'
@@ -185,7 +239,15 @@ direct_status() (
             pid=$(direct_audio_pid)
             if ! direct_visible '' || [ -z "$pid" ] || ! direct_visible "/proc/$pid/root"; then
                 printf '%s\n' '88.2k直通异常，请检查模块日志'
-            elif direct_ours; then printf '%s\n' '88.2k直通已生效'
+            elif direct_ours; then
+                volume=$(getprop "$DIRECT_VOLUME_PROP")
+                case "$volume" in
+                    0|'') volume='，音量自动补偿' ;;
+                    [1-9]|1[0-2]) volume="，音量自动补偿+${volume}dB" ;;
+                    -[1-9]|-1[0-2]) volume="，音量自动补偿${volume}dB" ;;
+                    *) volume='' ;;
+                esac
+                printf '%s\n' "88.2k直通已生效$volume"
             else printf '%s\n' '88.2k直通由旧版杜比模块提供'
             fi ;;
         "$1|unsupported") printf '%s\n' '88.2k直通不支持此系统版本' ;;
