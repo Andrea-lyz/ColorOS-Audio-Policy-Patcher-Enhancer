@@ -315,8 +315,9 @@ function drawCommon() {
     change(['volume', value]);
   }));
   $('direct').checked = state.direct === '1';
-  $('scope').textContent = state.lab === '1' ? '杜比和多声道的歌曲始终照系统原样播放。有线耳机和蓝牙不受影响。'
-    : '杜比和多声道的歌曲、扬声器上 44.1 / 48 kHz 的歌曲始终照系统原样播放。有线耳机和蓝牙不受影响。';
+  $('resampler').checked = state.resampler === '1';
+  $('scope').textContent = state.lab === '1' ? '不走直通的：杜比和多声道的歌曲，以及有线耳机和蓝牙。'
+    : '不走直通的：杜比和多声道的歌曲、扬声器上 44.1 / 48 kHz 的歌曲，以及有线耳机和蓝牙。';
 }
 
 function drawNow() {
@@ -545,6 +546,10 @@ $('direct').onchange = () => {
   state.direct = $('direct').checked ? '1' : '0';
   drawRestart();
   change(['direct', state.direct], RESTART);
+};
+$('resampler').onchange = () => {
+  state.resampler = $('resampler').checked ? '1' : '0';
+  change(['resampler', state.resampler], '已保存，手动切歌后生效');
 };
 $('lab').onchange = () => {
   state.lab = $('lab').checked ? '1' : '0';

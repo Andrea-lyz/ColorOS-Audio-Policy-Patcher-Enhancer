@@ -244,8 +244,10 @@ class DirectTests(Base):
         self.assertEqual(len([t for t in self.rules() if "lib64" in t]), 2)
 
     def props(self):
+        """The direct output properties; test_resampler looks at the others."""
         file = self.api / "props"
-        return file.read_text().splitlines() if file.exists() else []
+        lines = file.read_text().splitlines() if file.exists() else []
+        return [line for line in lines if not line.startswith("ro.audio.resampler.")]
 
     def volume(self, value):
         file = self.mod / "config.conf"
@@ -406,6 +408,37 @@ class DirectTests(Base):
         self.assertIn("com.example.one all 4", (self.mod / "apps.conf").read_text())    # the choice is kept
         for bad in (("lab",), ("lab", "2"), ("lab", "on"), ("app", "com.example.one", "every", "off")):
             self.web(*bad, code=2)
+
+    def test_resampler(self):
+        length, stop = "ro.audio.resampler.psd.halflength", "ro.audio.resampler.psd.stopband"
+        file = self.api / "props"
+        def now():
+            values = dict(line.split("=", 1) for line in file.read_text().splitlines()) if file.exists() else {}
+            return values.get(length, ""), values.get(stop, "")
+        self.start()
+        self.assertEqual(now(), ("96", "120"))                          # on by default, set early in the boot
+        self.assertIn("resampler=1", self.web("state").splitlines())
+        self.web("resampler", "0")                                      # at once, to the values built into the system
+        self.assertEqual(now(), ("32", "90"))
+        self.assertIn("resampler=0", self.web("state").splitlines())
+        self.assertIn("RESAMPLER_HQ=0", (self.mod / "config.conf").read_text())
+        self.web("resampler", "1")
+        self.assertEqual(now(), ("96", "120"))
+        self.web("resampler", "0")
+        file.unlink()
+        self.start()
+        self.assertEqual(now(), ("", ""))                               # off: a boot changes nothing
+        file.write_text(f"{length}=64\n{stop}=100\n")
+        self.web("resampler", "1")
+        self.start()
+        self.assertEqual(now(), ("64", "100"))                          # somebody else's choice
+        for bad in (("resampler",), ("resampler", "2"), ("resampler", "on")):
+            self.web(*bad, code=2)
+
+    def test_resampler_does_not_need_nomount(self):
+        (self.api / "unavailable").write_text("")
+        self.start()
+        self.assertIn("ro.audio.resampler.psd.halflength=96", (self.api / "props").read_text().splitlines())
 
     def test_web_page_policy_list_and_template(self):
         self.start()
@@ -772,6 +805,16 @@ class InstallTests(Base):
             (own / "config.conf").write_text("" if value is None else f"LAB_DIRECT_ALL={value}\n")
             self.install()
             self.assertEqual(self.option("LAB_DIRECT_ALL"), f"LAB_DIRECT_ALL={kept}")
+
+    def test_resampler_setting_survives_an_upgrade(self):
+        own = self.modules / "coloros_music_enhance"
+        own.mkdir()
+        (own / "packages.txt").write_text("com.own.player\n")
+        for value, kept in (("1", "1"), ("0", "0"), ("x", "1"), (None, "1")):
+            shutil.copy(ROOT / "config.conf", self.new)
+            (own / "config.conf").write_text("" if value is None else f"RESAMPLER_HQ={value}\n")
+            self.install()
+            self.assertEqual(self.option("RESAMPLER_HQ"), f"RESAMPLER_HQ={kept}")
 
     def test_template_survives_an_upgrade(self):
         own = self.modules / "coloros_music_enhance"

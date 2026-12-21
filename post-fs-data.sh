@@ -17,6 +17,7 @@ if [ "$last_boot" = "$boot_id" ]; then
     exit 0
 fi
 policy_meta_clean
+( . "$MODDIR/common/direct.sh" && . "$MODDIR/common/resampler.sh" && resampler_apply )
 # Prevent a later metamount scan from publishing previous-boot files,
 # including when NoMount is disabled or preparation fails.
 policy_delivery_clear_tree || exit 0
