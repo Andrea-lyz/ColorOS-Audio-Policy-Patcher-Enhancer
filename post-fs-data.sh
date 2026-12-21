@@ -16,6 +16,7 @@ if [ "$last_boot" = "$boot_id" ]; then
     policy_log "Early-boot preparation already attempted; reboot before retrying"
     exit 0
 fi
+policy_meta_clean
 # Prevent a later metamount scan from publishing previous-boot files,
 # including when NoMount is disabled or preparation fails.
 policy_delivery_clear_tree || exit 0

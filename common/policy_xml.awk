@@ -177,6 +177,8 @@ function policy_close(name, level, start, opening_end, closing_start, end,    va
         if (level == 2 && model_seen[section_id]) {
             if (template[section_id] == "") { fail("attribute of " model " missing in " name); return; }
             template_count++;
+            # The user decides about this one, see stereo_spatial.awk.
+            if (name == "spatializer-whitelist") return;
             # Settings for the processes of the model app itself mean nothing for another app.
             if (index(template[section_id], model)) return;
             addition = "";

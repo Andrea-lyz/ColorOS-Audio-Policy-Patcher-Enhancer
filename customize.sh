@@ -62,6 +62,10 @@ on_install() {
   if grep -q '^LAB_DIRECT_ALL=1' "$INSTALLED/config.conf" 2>/dev/null; then
     sed -i 's/^LAB_DIRECT_ALL=.*/LAB_DIRECT_ALL=1/' "$MODPATH/config.conf" || abort "! 无法保留实验室功能设置"
   fi
+  stereo=$(sed -n 's/^STEREO_SPATIAL=\([A-Za-z0-9_. ]*\).*/\1/p' "$INSTALLED/config.conf" 2>/dev/null | tail -n 1)
+  if [ -n "$stereo" ]; then
+    sed -i "s/^STEREO_SPATIAL=.*/STEREO_SPATIAL=$stereo/" "$MODPATH/config.conf" || abort "! 无法保留双声道空间音频设置"
+  fi
   template=$(sed -n 's/^POLICY_TEMPLATE=\([a-z]*\).*/\1/p' "$INSTALLED/config.conf" 2>/dev/null | tail -n 1)
   case "$template" in
     qqmusic|heytap|netease)
@@ -115,6 +119,7 @@ set_permissions() {
   set_perm "$MODPATH/common/nomount.sh" 0 0 0755
   set_perm "$MODPATH/common/atlas.sh" 0 0 0755
   set_perm "$MODPATH/common/watch_atlas.sh" 0 0 0755
+  set_perm "$MODPATH/common/reload.dex" 0 0 0644
   set_perm "$MODPATH/service.sh" 0 0 0755
   set_perm "$MODPATH/post-fs-data.sh" 0 0 0755
   set_perm "$MODPATH/post-mount.sh" 0 0 0755

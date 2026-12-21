@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 import unittest
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -24,6 +25,7 @@ import build_direct  # noqa: E402
 EXT = "/system_ext/lib64/libaudiopolicyextimpl.so"
 APM = "/system/lib64/libaudiopolicymanagerdefault.so"
 XML = "/system_ext/etc/Multimedia_Daemon_List.xml"
+META = "/system_ext/etc/Meta_Audio_Policy.xml"
 # file offset -> (original, patched)
 PATCHES = {
     EXT: {0x4c9a4: ("1fd90571", "1f5d0571")},
@@ -65,8 +67,8 @@ policy_hash() (
     [ -f "$path" ] && sha256sum "$path" | awk '{print $1}'
 )
 policy_targets() {
-    [ "$1" = multimedia ] && [ -f "$TEST_ROOT/system_ext/etc/Multimedia_Daemon_List.xml" ] || return 0
-    printf '%s\n' 'multimedia_system_ext|/system_ext/etc/Multimedia_Daemon_List.xml'
+    case "$1" in multimedia) file=Multimedia_Daemon_List.xml ;; *) file=Meta_Audio_Policy.xml ;; esac
+    [ ! -f "$TEST_ROOT/system_ext/etc/$file" ] || printf '%s\n' "$1_system_ext|/system_ext/etc/$file"
 }
 '''
 HOST_PREPARE = r'''
@@ -408,7 +410,7 @@ class DirectTests(Base):
         self.start()
         def state():
             lines = self.web("state").splitlines()
-            return ([x[7:] for x in lines if x.startswith("policy|")], [x[9:] for x in lines if x.startswith("template=")],
+            return ([x.split("|")[1] for x in lines if x.startswith("policy|")], [x[9:] for x in lines if x.startswith("template=")],
                     [x[14:] for x in lines if x.startswith("policypending=")])
         self.assertEqual(state(), (["com.salt.music"], ["qqmusic"], ["0"]))
         self.web("policy", "remove", "com.salt.music", code=1)          # the last one stays
@@ -431,6 +433,92 @@ class DirectTests(Base):
             self.web(*bad, code=2)
         self.web("policy", "add", "com.1x.y", code=1)
         self.assertEqual((self.mod / "packages.txt").read_text(), before)
+
+    def test_web_page_stereo_spatial_audio(self):
+        """The switch changes the delivered policy at once; anything that cannot be done now waits for a reboot."""
+        (self.work / "tools").mkdir(exist_ok=True)
+        reload = self.work / "tools/app_process"
+        def reloads(code):
+            reload.write_text('#!/bin/sh\necho "$CLASSPATH $*" >> "$TEST_API/reload"\n'
+                              '[ "$3" != meta_policy_update=true ] || cat "$POLICY_CLOUD"/* > "$TEST_API/meta_read"\n'
+                              f'exit {code}\n')
+            reload.chmod(0o755)
+        def state():
+            lines = self.web("state").splitlines()
+            return ([x[7:] for x in lines if x.startswith("policy|")], [x[14:] for x in lines if x.startswith("policypending=")][0])
+        def delivered():
+            """Apps in the policy the system reads."""
+            rule = dict(x.split(" -> ") for x in (self.api / "rules").read_text().splitlines())
+            root = ET.parse(rule[XML]).getroot()
+            return [x.text for x in root.find("spatializer-whitelist").findall("name")]
+        def holographic():
+            rule = dict(x.split(" -> ") for x in (self.api / "rules").read_text().splitlines())
+            names = [x.text for x in ET.parse(rule[META]).getroot().iterfind("MetaAudioItem/name")]
+            return [x for x in ("com.salt.music", "com.example.one", "com.tencent.qqmusic") if x in names]
+        cloud = self.work / "cloud"
+        cloud.mkdir()
+        self.env["POLICY_CLOUD"] = str(cloud)
+        self.system(META, (ROOT / "tests/fixtures/meta_audio.xml").read_bytes().replace(b"com.salt.music", b"com.other.app"))
+        reloads(0)
+        stock = ["com.vendor.player", "com.tencent.qqmusic"]
+        (self.mod / "packages.txt").write_text("com.salt.music\ncom.example.one\ncom.tencent.qqmusic\n")
+        self.start()
+        self.assertEqual(delivered(), stock)
+        self.assertEqual(state(), (["com.salt.music|0", "com.example.one|0", "com.tencent.qqmusic|system"], "0"))
+        self.assertEqual(holographic(), ["com.tencent.qqmusic"])
+        manifest = (self.mod / ".policy_state/manifest").read_text()
+
+        self.web("stereo", "com.salt.music", "1")
+        self.assertEqual(delivered(), stock + ["com.salt.music"])
+        self.assertEqual(holographic(), ["com.salt.music", "com.tencent.qqmusic"])
+        self.assertIn("<name>com.salt.music</name>", (self.api / "meta_read").read_text())
+        self.assertEqual(list(cloud.iterdir()), [])                     # the stand-in is gone again
+        self.assertEqual(state(), (["com.salt.music|1", "com.example.one|0", "com.tencent.qqmusic|system"], "0"))
+        self.assertEqual((self.api / "reload").read_text(), "".join(
+            f"{self.mod}/common/reload.dex / Reload {key}=true\n" for key in ("rom_update", "meta_policy_update")))
+        self.assertNotEqual((self.mod / ".policy_state/manifest").read_text(), manifest)
+        self.web("stereo", "com.example.one", "1")
+        self.assertEqual(delivered(), stock + ["com.salt.music", "com.example.one"])
+        self.web("stereo", "com.example.one", "0")
+        self.web("stereo", "com.salt.music", "0")
+        self.assertEqual((delivered(), holographic()), (stock, ["com.tencent.qqmusic"]))
+        self.assertNotIn("<name>com.salt.music</name>", (self.api / "meta_read").read_text())
+        self.assertEqual((self.mod / ".policy_state/manifest").read_text(), manifest)
+
+        online = cloud / "Meta_Audio_Policy_Online.xml"                 # a policy from the cloud is never replaced
+        online.write_text("new")
+        self.web("stereo", "com.salt.music", "1")
+        self.assertEqual((state()[1], online.read_text()), ("1", "new"))
+        online.unlink()
+        self.web("stereo", "com.salt.music", "0")
+        self.assertEqual(state()[1], "0")
+
+        online.write_text("left over")                                  # the phone went off during a reload
+        (self.mod / ".policy_state/meta_cloud").touch()
+        (self.api / "rules").unlink()
+        self.start()
+        self.assertFalse(online.exists())
+
+        reloads(1)                                                      # the audio service did not answer
+        self.web("stereo", "com.salt.music", "1")
+        self.assertEqual(state()[1], "1")
+        (self.api / "rules").unlink()
+        self.start()
+        self.assertEqual((delivered(), state()[1]), (stock + ["com.salt.music"], "0"))
+
+        reloads(0)
+        count = len((self.api / "reload").read_text().splitlines())
+        self.web("template", "heytap")                                  # a reboot is needed anyway
+        self.web("stereo", "com.salt.music", "0")
+        self.assertEqual((delivered(), state()[1]), (stock + ["com.salt.music"], "1"))
+        self.assertEqual(len((self.api / "reload").read_text().splitlines()), count)
+
+        self.web("stereo", "com.salt.music", "1")
+        self.web("policy", "remove", "com.salt.music")
+        self.assertIn("STEREO_SPATIAL=\n", (self.mod / "config.conf").read_text())
+        self.web("stereo", "com.salt.music", "1", code=1)
+        for bad in (("stereo",), ("stereo", "com.example.one"), ("stereo", "com.example.one", "2"), ("stereo", "a;b", "1")):
+            self.web(*bad, code=2)
 
     def test_web_page_tidal_24_bit(self):
         store = self.work / "data/com.aspiro.tidal/files/datastore"
@@ -693,6 +781,16 @@ class InstallTests(Base):
             (own / "config.conf").write_text(f"POLICY_TEMPLATE={value}\n")
             self.install()
             self.assertEqual(self.option("POLICY_TEMPLATE"), f"POLICY_TEMPLATE={kept}")
+
+    def test_stereo_spatial_audio_survives_an_upgrade(self):
+        own = self.modules / "coloros_music_enhance"
+        own.mkdir()
+        (own / "packages.txt").write_text("com.own.player\ncom.b.c\n")
+        for value, kept in (("com.own.player com.b.c", "com.own.player com.b.c"), ("", ""), ("a/b;c&", "a")):
+            shutil.copy(ROOT / "config.conf", self.new)
+            (own / "config.conf").write_text(f"STEREO_SPATIAL={value}\n")
+            self.install()
+            self.assertEqual(self.option("STEREO_SPATIAL"), f"STEREO_SPATIAL={kept}")
 
     def test_first_install_keeps_the_choice_made_in_the_dolby_module(self):
         self.dolby(0)

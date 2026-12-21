@@ -1,5 +1,17 @@
 # 更新日志 | Changelog
 
+## 未发布 | Unreleased
+
+### 中文
+
+- **双声道歌曲默认保持原样**：以前加进音效名单的应用（包括默认的椒盐音乐），双声道歌曲也会被系统的空间音频加工成环绕声。现在默认不加工，也不参与全息音频；想要的在“音效”页给那个应用打开“双声道空间音频”，手动切歌后生效，不用重启。
+- 5.1、全景声这类多声道歌曲不受影响，照样使用空间音频。QQ音乐等系统自带名单里的应用照旧。
+
+### English
+
+- **Stereo songs stay untouched by default.** Until now the system's spatial audio also turned the stereo songs of every listed app, Salt Player included, into surround sound. Now they are left alone, by holographic audio as well. Switch 双声道空间音频 on for an app on the 音效 page to get that back; it applies after skipping to another track, without a reboot.
+- Multichannel songs (5.1, Atmos) use spatial audio as before. Apps on the system's own list, such as QQ Music, are unchanged.
+
 ## v4.0.0
 
 发布日期 | Release date: 2026-12-21
