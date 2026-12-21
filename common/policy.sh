@@ -35,6 +35,17 @@ policy_packages() {
     }' "$1"
 }
 
+# The app whose entries are copied, POLICY_TEMPLATE in config.conf
+policy_template() (
+    value=$(sed -n 's/^POLICY_TEMPLATE=\([a-z]*\).*/\1/p' "$MODDIR/config.conf" 2>/dev/null | tail -n 1)
+    case "$value" in heytap|netease) printf '%s\n' "$value" ;; *) printf 'qqmusic\n' ;; esac
+)
+
+# Everything the user chose for the policies; a different value than at boot needs a reboot.
+policy_config_hash() (
+    { policy_template; policy_packages "$MODDIR/packages.txt" 2>/dev/null | sort; } | sha256sum | awk '{print $1}'
+)
+
 policy_hash() {
     sha256sum "$1" 2>/dev/null | awk 'length($1) == 64 && $1 !~ /[^0-9a-f]/ { print $1; ok=1; exit } END { if (!ok) exit 1 }'
 }
@@ -101,7 +112,24 @@ policy_transform() (
     transformed="$output.transform.$$"
     trap 'rm -f "$transformed"' 0
     trap 'exit 1' 1 2 3 15
-    awk -v kind="$kind" -v packages="$packages" -f "$MODDIR/common/policy_xml.awk" "$source" > "$transformed" || return 1
+    # Not every system policy knows every model app: the chosen one first, then the others.
+    status=3
+    tried=' '
+    for name in "$(policy_template)" heytap qqmusic netease; do
+        case "$tried" in *" $name "*) continue ;; esac
+        tried="$tried$name "
+        case "$name" in
+            heytap) model=com.heytap.music ;;
+            qqmusic) model=com.tencent.qqmusic ;;
+            netease) model=com.netease.cloudmusic ;;
+        esac
+        grep -qF "$model" "$source" || continue      # reading the whole file takes seconds on a phone
+        awk -v kind="$kind" -v packages="$packages" -v model="$model" -f "$MODDIR/common/policy_xml.awk" "$source" > "$transformed"
+        status=$?
+        if [ "$status" -ne 3 ]; then policy_log "$kind template: $model"; break; fi
+    done
+    [ "$status" -ne 3 ] || policy_log "$kind: none of the template apps is in $source"
+    [ "$status" -eq 0 ] || return 1
     policy_version "$transformed" >/dev/null || return 1
     chmod 0644 "$transformed" && mv -f "$transformed" "$output"
 )
@@ -150,7 +178,7 @@ policy_prepare() (
     version=$(policy_version "$source_tmp" 2>> "$LOG") || { policy_log "$id ERROR: source XML/version unsupported"; return 1; }
     package_hash=$(printf '%s\n' "$packages" | sha256sum | awk '{print $1}') || return 1
     engine_hash=$({ cat "$MODDIR/common/policy.sh" "$MODDIR/common/policy_xml.awk" "$MODDIR/common/patch_$kind.sh"; } | sha256sum | awk '{print $1}') || return 1
-    key="2|$kind|$target|$source_hash|$package_hash|$engine_hash"
+    key="3|$(policy_template)|$kind|$target|$source_hash|$package_hash|$engine_hash"
     output_hash=''
     [ ! -f "$output" ] || output_hash=$(policy_hash "$output")
     saved=''

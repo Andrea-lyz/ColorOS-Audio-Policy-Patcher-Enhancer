@@ -2,6 +2,7 @@
 # Keep the original document and insert at token boundaries; never rebuild OEM fields.
 BEGIN {
     if (mode == "") mode = "patch";
+    if (model == "") model = "com.tencent.qqmusic";
     if (mode != "version") {
         n = split(packages, raw_packages, /[[:space:]]+/);
         for (i = 1; i <= n; i++) {
@@ -166,16 +167,18 @@ function policy_close(name, level, start, opening_end, closing_start, end,    va
         if (level == 3 && name == "name") {
             last_name = value;
             existing[section_id SUBSEP value] = 1;
-            if (value == "com.tencent.qqmusic") qq_seen[section_id] = 1;
+            if (value == model) model_seen[section_id] = 1;
         }
-        if (level == 3 && name == "attribute" && last_name == "com.tencent.qqmusic") {
+        if (level == 3 && name == "attribute" && last_name == model) {
             raw = substr(document, start, end - start + 1);
-            if (template[section_id] != "" && template[section_id] != raw) { fail("ambiguous QQ Music attributes"); return; }
+            if (template[section_id] != "" && template[section_id] != raw) { fail("ambiguous attributes of " model); return; }
             template[section_id] = raw;
         }
-        if (level == 2 && qq_seen[section_id]) {
-            if (template[section_id] == "") { fail("QQ Music attribute missing in " name); return; }
+        if (level == 2 && model_seen[section_id]) {
+            if (template[section_id] == "") { fail("attribute of " model " missing in " name); return; }
             template_count++;
+            # Settings for the processes of the model app itself mean nothing for another app.
+            if (index(template[section_id], model)) return;
             addition = "";
             for (j = 1; j <= package_count; j++) {
                 pkg = package_list[j];
@@ -193,10 +196,8 @@ function policy_close(name, level, start, opening_end, closing_start, end,    va
             if (item_names != 1) { fail("MetaAudioItem must have one name"); return; }
             meta_existing[item_name] = 1;
             raw = substr(document, start, end - start + 1);
-            if (item_name == "com.tencent.qqmusic" && meta_template == "") {
+            if (item_name == model && meta_template == "") {
                 meta_template = raw; meta_from = item_name_from; meta_to = item_name_to;
-            } else if (item_name == "com.heytap.music" && fallback_template == "") {
-                fallback_template = raw; fallback_from = item_name_from; fallback_to = item_name_to;
             }
         }
     } else fail("unknown policy kind");
@@ -204,10 +205,9 @@ function policy_close(name, level, start, opening_end, closing_start, end,    va
 
 function finish_patch(    j, pkg, addition, clone) {
     if (kind == "multimedia") {
-        if (!template_count) return fail("QQ Music template not found");
+        if (!template_count) { missing = 1; return fail(model " not found"); }
     } else if (kind == "meta_audio") {
-        if (meta_template == "") { meta_template = fallback_template; meta_from = fallback_from; meta_to = fallback_to; }
-        if (meta_template == "") return fail("QQ Music / HeyTap template not found");
+        if (meta_template == "") { missing = 1; return fail(model " not found"); }
         addition = "";
         for (j = 1; j <= package_count; j++) {
             pkg = package_list[j];
@@ -223,7 +223,7 @@ function finish_patch(    j, pkg, addition, clone) {
 END {
     if (failed || !parse_document()) exit 1;
     if (mode == "version") { print version; exit 0; }
-    if (!finish_patch()) exit 1;
+    if (!finish_patch()) exit missing ? 3 : 1;
     cursor = 1;
     for (i = 1; i <= insert_count; i++) {
         printf "%s%s", substr(document, cursor, insert_at[i] - cursor), insert_text[i];

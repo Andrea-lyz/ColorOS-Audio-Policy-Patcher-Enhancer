@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>ColorOS 音乐增强</title>
+<link rel="stylesheet" href="https://mui.kernelsu.org/internal/insets.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="page-direct" class="page">
+  <header>
+    <svg class="mark" viewBox="0 0 48 48" aria-hidden="true">
+      <path d="M6 24h.01M13 17v14M20 9v30M27 15v18M34 20v8M41 24h.01"/>
+    </svg>
+    <h1>ColorOS 音乐增强</h1>
+    <p class="status"><i id="dot"></i><span id="status">正在读取…</span></p>
+  </header>
+
+  <section class="now" id="now" hidden aria-live="polite">
+    <img id="now-icon" alt="">
+    <div>
+      <p class="now-name" id="now-name"></p>
+      <p class="now-detail" id="now-detail"></p>
+    </div>
+    <span class="tag" id="now-tag"></span>
+  </section>
+
+  <section class="restart" hidden></section>
+
+  <section>
+    <div class="heading">
+      <h2>播放器</h2>
+      <button class="text-button" id="add" type="button">添加</button>
+    </div>
+    <p class="lead">选“直通”后，这个播放器 88.2 kHz 及以上的双声道歌曲在扬声器上不经过混音、杜比和系统音效。从下一首开始生效。</p>
+    <div id="apps"></div>
+  </section>
+
+  <section>
+    <div class="heading"><h2>通用设置</h2></div>
+    <div class="card">
+      <div class="block">
+        <h3>直通音量</h3>
+        <p class="note">直通没有音效抬音量，听着会偏小，所以按音量档位自动加，最多 4 dB。这里在自动的基础上再调，播放器选“跟随通用”时用它。</p>
+        <div id="common-volume"></div>
+      </div>
+      <label class="row block">
+        <div>
+          <h3>直通功能</h3>
+          <p class="note">总开关。关掉后系统恢复原样，上面的播放器设置也不起作用。重启后生效。</p>
+        </div>
+        <input type="checkbox" role="switch" id="direct">
+      </label>
+    </div>
+    <p class="lead after">杜比、多声道和 44.1 / 48 kHz 的歌曲始终照系统原样播放。耳机和蓝牙不受影响。</p>
+  </section>
+</main>
+
+<main id="page-effect" class="page" hidden>
+  <header>
+    <h1>系统音效</h1>
+    <p class="status"><i id="policy-dot"></i><span id="policy-status">正在读取…</span></p>
+  </header>
+
+  <section class="restart" hidden></section>
+
+  <section>
+    <div class="heading">
+      <h2>应用</h2>
+      <button class="text-button" id="policy-add" type="button">添加</button>
+    </div>
+    <p class="lead">ColorOS 只给部分音乐应用开放自带的音效和空间音频。加到这里的应用，会得到和模板应用一样的待遇。</p>
+    <div class="card list" id="policy-apps"></div>
+  </section>
+
+  <section>
+    <div class="heading"><h2>模板</h2></div>
+    <p class="lead">照着哪个应用的策略来，对上面所有应用生效。</p>
+    <div class="card list" id="templates" role="radiogroup" aria-label="模板"></div>
+  </section>
+</main>
+
+<main id="page-about" class="page" hidden>
+  <header class="author">
+    <img src="avatar.jpg" alt="Andrea-lyz 的头像">
+    <h1>Andrea-lyz</h1>
+    <div class="social">
+      <button type="button" data-link="github"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</button>
+      <button type="button" data-link="coolapk"><img src="ksu://icon/com.coolapk.market" alt="" onerror="this.remove()">酷安</button>
+    </div>
+  </header>
+
+  <section>
+    <div class="heading"><h2>本模块</h2></div>
+    <div class="card list">
+      <button class="item" type="button" data-link="repo"><span><b>项目主页</b><small>源码和使用说明</small></span></button>
+      <button class="item" type="button" data-link="releases"><span><b>更新日志</b><small id="version">各版本的改动和下载</small></span></button>
+      <button class="item" type="button" data-link="issues"><span><b>反馈问题</b><small>在 GitHub 提 Issue，最好附上模块日志</small></span></button>
+    </div>
+  </section>
+
+  <section>
+    <div class="heading"><h2>搭配使用</h2></div>
+    <div class="card list">
+      <button class="item" type="button" data-link="dolby"><span><b>杜比全景声 + 解码器</b><small>一加 13 专用。补上杜比全景声和解码，播放时在通知里显示音频信息</small></span><em class="tag" id="dolby"></em></button>
+      <button class="item" type="button" data-link="nomount"><span><b>NoMount</b><small>本模块依赖的元模块，不改动系统文件</small></span></button>
+    </div>
+  </section>
+
+  <section>
+    <div class="heading"><h2>信息</h2></div>
+    <div class="card list">
+      <div class="item"><span>直通适配</span><small>PJZ110 · ColorOS 17.0.2.300</small></div>
+      <div class="item"><span>本机系统</span><small id="system"></small></div>
+      <button class="item" type="button" data-link="license"><span>开源许可</span><small>Apache-2.0</small></button>
+    </div>
+  </section>
+</main>
+
+<nav class="dock" aria-label="页面">
+  <button type="button" data-page="direct" aria-current="page">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h.01M8 9v6M12 5v14M16 8v8M20 12h.01"/></svg>直通
+  </button>
+  <button type="button" data-page="effect">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-6M5 10V4M12 20v-9M12 7V4M19 20v-4M19 12V4M2.5 14h5M9.500 7h5M16.500 16h5"/></svg>音效
+  </button>
+  <button type="button" data-page="about">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.500 20c1-4 4-5.500 7.500-5.500s6.500 1.500 7.500 5.500"/></svg>关于
+  </button>
+</nav>
+
+<dialog id="picker" aria-labelledby="picker-title">
+  <div class="sheet">
+    <div class="heading">
+      <h2 id="picker-title"></h2>
+      <button class="text-button" id="close" type="button">关闭</button>
+    </div>
+    <input type="search" id="search" placeholder="搜索应用名或包名" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div id="results"></div>
+  </div>
+</dialog>
+
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>
