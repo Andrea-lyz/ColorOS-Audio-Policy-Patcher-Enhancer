@@ -20,6 +20,12 @@ jobs:
           for f in *.sh common/*.sh scripts/*.sh; do bash -n "$f"; done
           for f in *.sh common/*.sh; do dash -n "$f"; done
 
+      - name: Install the emulator for the volume code
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet unicorn==2.1.4
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
       - name: Run tests
         run: |
           for t in tests/test_*.py; do python3 "$t"; done
