@@ -1,16 +1,24 @@
 # 更新日志 | Changelog
 
-## 未发布 | Unreleased
+## v4.1.0
+
+发布日期 | Release date: 2026-12-21
 
 ### 中文
 
 - **双声道歌曲默认保持原样**：以前加进音效名单的应用（包括默认的椒盐音乐），双声道歌曲也会被系统的空间音频加工成环绕声。现在默认不加工，也不参与全息音频；想要的在“音效”页给那个应用打开“双声道空间音频”，手动切歌后生效，不用重启。
 - 5.1、全景声这类多声道歌曲不受影响，照样使用空间音频。QQ音乐等系统自带名单里的应用照旧。
+- **从 4.0.0 升级**：喜欢原来双声道环绕效果的，更新重启后要自己打开这个开关；其他设置都保留。
+- 开关关着时，这个应用不参与全息音频，比如和其他应用同时出声时的方位摆放。
+- 实机（2026-12-21，PJZ110 · ColorOS 17.0.2.300 · 蓝牙耳机，头部追踪打开）：椒盐音乐双声道歌曲在开关关着时不做空间化，打开后转头有反应；5.1 FLAC 在开关关着时照样以 6 声道做空间音频。其他机型和系统版本没有测试。
 
 ### English
 
 - **Stereo songs stay untouched by default.** Until now the system's spatial audio also turned the stereo songs of every listed app, Salt Player included, into surround sound. Now they are left alone, by holographic audio as well. Switch 双声道空间音频 on for an app on the 音效 page to get that back; it applies after skipping to another track, without a reboot.
 - Multichannel songs (5.1, Atmos) use spatial audio as before. Apps on the system's own list, such as QQ Music, are unchanged.
+- **Updating from 4.0.0**: if you liked the surround effect on stereo songs, switch it on yourself after updating and rebooting. All other settings are kept.
+- While the switch is off, the app takes no part in holographic audio (全息音频), such as placing apps that play at the same time around you.
+- Verified on 2026-12-21 (PJZ110, ColorOS 17.0.2.300, Bluetooth headphones with head tracking): in Salt Player, stereo songs pass untouched while the switch is off and follow head movement while it is on; a 5.1 FLAC is still played as six-channel spatial audio while it is off. Other phones and system versions have not been tested.
 
 ## v4.0.0
 
