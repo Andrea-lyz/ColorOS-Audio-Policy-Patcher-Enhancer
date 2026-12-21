@@ -351,7 +351,8 @@ class DirectTests(Base):
         self.start()
         (self.api / "audio").write_text("999\n")
         lines = self.web("state", dump=self.DIRECT_DUMP).splitlines()
-        for line in ("version=4.0.0", "record=active", "status=88.2k直通已生效，音量自动补偿", "direct=1", "volume=0", "tidal=off",
+        version = re.search(r"^version=.*", (ROOT / "module.prop").read_text(encoding="utf-8"), re.M).group()
+        for line in (version, "record=active", "status=88.2k直通已生效，音量自动补偿", "direct=1", "volume=0", "tidal=off",
                      "app|com.example.one|direct|-3|10101", "app|com.gone|default|off|",
                      "play|10101|direct_pcm_out|PCM_FLOAT|96000|-19.300|{SPEAKER}"):
             self.assertIn(line, lines)
