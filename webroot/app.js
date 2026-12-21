@@ -493,7 +493,7 @@ for (const b of document.querySelectorAll('.dock button')) {
       if (current) other.setAttribute('aria-current', 'page'); else other.removeAttribute('aria-current');
       $(`page-${other.dataset.page}`).hidden = !current;
     }
-    scrollTo(0, 0);
+    document.body.scrollTo(0, 0);
     refresh();
   };
 }
