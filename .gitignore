@@ -11,11 +11,12 @@
 /.reboot_count
 /.update_trigger
 /.needs_repatch
-/saltmusic.log
+/enhance.log
 /patch.tmp
 /meta_audio_patch.tmp
 /.policy_state/
 /policy/
+/direct/
 __pycache__/
 /system/system_ext/etc/*.xml
 

@@ -6,7 +6,14 @@
 policy_log() {
     policy_ts=$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)
     case "$policy_ts" in 1970-*|'') policy_ts="boot+$(cut -d. -f1 /proc/uptime 2>/dev/null)s" ;; esac
-    printf '[%s] policy: %s\n' "$policy_ts" "$*" >> "${LOG:-$MODDIR/saltmusic.log}"
+    printf '[%s] policy: %s\n' "$policy_ts" "$*" >> "${LOG:-$MODDIR/enhance.log}"
+}
+
+# This module's ID before 4.0.0. Its rules target the same files.
+POLICY_LEGACY_ID=SaltMusicEnhance
+policy_legacy_active() {
+    policy_legacy_dir="${POLICY_MODULES:-/data/adb/modules}/$POLICY_LEGACY_ID"
+    [ -d "$policy_legacy_dir" ] && [ ! -e "$policy_legacy_dir/disable" ] && [ ! -e "$policy_legacy_dir/remove" ]
 }
 
 policy_packages() {

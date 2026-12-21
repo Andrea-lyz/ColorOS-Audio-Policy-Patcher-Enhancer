@@ -2,10 +2,11 @@
 # shellcheck shell=sh
 # Diagnose NoMount rules and file views; never mount or repair a namespace.
 MODDIR=$(cd "$(dirname "$0")" && pwd) || exit 0
-LOG="$MODDIR/saltmusic.log"
+LOG="$MODDIR/enhance.log"
 umask 022
 . "$MODDIR/common/policy.sh" || exit 0
 . "$MODDIR/common/atlas.sh" || exit 0
+. "$MODDIR/common/direct.sh" || exit 0
 
 state="$MODDIR/.policy_state"
 mkdir -p "$state" || exit 0
@@ -20,6 +21,10 @@ if [ "$1" != --check-only ] && [ -n "$boot_id" ] &&
     [ "$prepared_boot" = "$boot_id" ] && [ "$completed_boot" != "$boot_id" ]; then
     sh "$MODDIR/post-mount.sh"
     completed_boot=$(cat "$state/complete" 2>/dev/null)
+fi
+if [ "$1" != --check-only ] && [ -n "$boot_id" ]; then
+    # Refresh the status if the direct part had to be withdrawn meanwhile.
+    { direct_confirm "$boot_id" || sh "$MODDIR/service.sh" --check-only; } >/dev/null 2>&1 &
 fi
 status_lock="$state/status.$boot_id.lock"
 locked=0
@@ -104,7 +109,9 @@ else
     policy_log "Diagnostic: no completed policy preparation for this boot"
 fi
 
-BASE_DESC="为ColorOS提供最佳音乐体验 | 修补 Multimedia + MetaAudio 策略 | 编辑packages.txt自定义包名"
+if policy_legacy_active; then STATUS="请先卸载旧版Salt Music音频增强并重启"; fi
+STATUS="$STATUS；$(direct_status "$boot_id")"
+BASE_DESC="为ColorOS提供最佳音乐体验 | 修补 Multimedia + MetaAudio 策略 | 88.2kHz 起直通 | 编辑packages.txt自定义包名"
 sed -i "s/^description=.*/description=$BASE_DESC | 状态: $STATUS/" "$MODDIR/module.prop" 2>/dev/null
 policy_log "Status: $STATUS (configuration checks only)"
 exit 0

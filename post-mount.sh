@@ -2,9 +2,10 @@
 # shellcheck shell=sh
 # Run after the metamodule has initialized and scanned the cleared system tree.
 MODDIR=$(cd "$(dirname "$0")" && pwd) || exit 0
-LOG="$MODDIR/saltmusic.log"
+LOG="$MODDIR/enhance.log"
 umask 022
 . "$MODDIR/common/policy.sh" || exit 0
+. "$MODDIR/common/direct.sh" || exit 0
 state="$MODDIR/.policy_state"
 boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
 [ -n "$boot_id" ] || exit 0
@@ -21,6 +22,10 @@ if ! policy_nomount_ready; then
     policy_log "NoMount not ready at post-mount; late service may retry without mount fallback"
     exit 0
 fi
+if policy_legacy_active; then
+    policy_log "ERROR: old module $POLICY_LEGACY_ID is still active; uninstall it to avoid delivery conflicts"
+fi
+direct_apply "$boot_id"
 policy_log "Post-mount preparation start (NoMount)"
 if ! policy_prepare_all boot; then
     policy_log "ERROR: preparation did not complete; no new rules applied"

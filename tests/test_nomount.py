@@ -238,7 +238,7 @@ policy_prepare() (
                                 env=self.env, capture_output=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stderr)
         complete = self.mod / ".policy_state/complete"
-        self.assertTrue(complete.exists(), (self.mod / "saltmusic.log").read_text())
+        self.assertTrue(complete.exists(), (self.mod / "enhance.log").read_text())
         self.assertEqual(complete.read_text().strip(), Path("/proc/sys/kernel/random/boot_id").read_text().strip())
         for id in ("system", "online"):
             self.assertEqual((self.mod / ".policy_state" / (id + ".source.xml")).read_bytes(), fixture)

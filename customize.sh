@@ -8,9 +8,20 @@ POSTFSDATA=true
 LATESTARTSERVICE=true
 
 on_install() {
-  FINAL_MODPATH="/data/adb/modules/SaltMusicEnhance"
+  MODULES="${POLICY_MODULES:-/data/adb/modules}"
+  INSTALLED="$MODULES/coloros_music_enhance"
+  LEGACY="$MODULES/SaltMusicEnhance"
+  DOLBY="$MODULES/dolby_pjz110_fix"
   MODDIR="$MODPATH"
-  LOG="$MODDIR/saltmusic.log"
+  LOG="$MODDIR/enhance.log"
+
+  # Before the first reboot KernelSU keeps only module.prop in modules/, so look for the
+  # configuration itself. Versions before 4.0.0 used another ID.
+  FINAL_MODPATH="$INSTALLED"
+  if [ ! -f "$INSTALLED/packages.txt" ] && [ -f "$LEGACY/packages.txt" ]; then
+    FINAL_MODPATH="$LEGACY"
+    ui_print "* 从旧版 Salt Music音频增强 搬来设置"
+  fi
 
   # Preserve configuration even on a same-version reinstall. Never alter the live module.
   if [ "$FINAL_MODPATH" != "$MODPATH" ] && [ -d "$FINAL_MODPATH" ]; then
@@ -30,28 +41,45 @@ on_install() {
     done
   fi
 
+  # 88.2 kHz direct output lived in the Dolby module up to 1.5.6; keep the choice made there.
+  for file in "$INSTALLED/config.conf" "$DOLBY/config.conf"; do
+    direct=$(sed -n 's/^DIRECT_88K=\([01]\).*/\1/p' "$file" 2>/dev/null | tail -n 1)
+    [ -n "$direct" ] || continue
+    sed -i "s/^DIRECT_88K=.*/DIRECT_88K=$direct/" "$MODPATH/config.conf" || abort "! 无法保留直通设置"
+    break
+  done
+
   . "$MODDIR/common/policy.sh" || abort "! 策略辅助脚本缺失"
+  . "$MODDIR/common/direct.sh" || abort "! 直通辅助脚本缺失"
   policy_nomount_ready || abort "! 请先启用 NoMount 元模块并重启，再安装本模块"
   packages=$(policy_packages "$MODPATH/packages.txt") || abort "! 包名配置无效，请检查 packages.txt"
   ui_print "* 当前包名配置:"
   printf '%s\n' "$packages" | while IFS= read -r pkg; do ui_print "  - $pkg"; done
 
   ui_print "- 分别准备系统与在线策略补丁"
-  policy_prepare_all install || abort "! 策略准备失败，请检查 saltmusic.log"
+  policy_prepare_all install || abort "! 策略准备失败，请检查 enhance.log"
   if [ -s "$MODDIR/.policy_state/manifest" ]; then
     ui_print "- 策略补丁已生成，重启后交由 NoMount 生效"
     if [ -s "$MODDIR/.policy_state/errors" ]; then
-      ui_print "* 部分策略暂不可用或等待重启，请查看 saltmusic.log"
+      ui_print "* 部分策略暂不可用或等待重启，请查看 enhance.log"
     fi
   elif grep -q '|2$' "$MODDIR/.policy_state/errors"; then
     ui_print "* 检测到现有挂载或重定向，补丁将在下次开机生成"
   else
-    abort "! 没有可用的策略补丁，请检查系统策略及 saltmusic.log"
+    abort "! 没有可用的策略补丁，请检查系统策略及 enhance.log"
   fi
 
-  DESC="为ColorOS提供最佳音乐体验 | 修补 Multimedia + MetaAudio 策略 | 编辑packages.txt自定义包名 | 状态: 请重启检查"
+  if [ "$(direct_setting)" = 0 ]; then
+    ui_print "* 88.2kHz 直通：设置为关闭，可在 config.conf 里打开"
+  elif direct_supported; then
+    ui_print "- 播放器申请直通时，88.2kHz 起直通（系统原本 96kHz 起），可在 config.conf 里关"
+  else
+    ui_print "* 系统音频库和适配的版本不同，88.2kHz 直通不改，其他功能照常"
+  fi
+
+  DESC="为ColorOS提供最佳音乐体验 | 修补 Multimedia + MetaAudio 策略 | 88.2kHz 起直通 | 编辑packages.txt自定义包名 | 状态: 请重启检查"
   sed -i "s/^description=.*/description=$DESC/" "$MODPATH/module.prop" 2>/dev/null
-  ui_print "* 配置文件: /data/adb/modules/SaltMusicEnhance/packages.txt"
+  ui_print "* 配置文件: $INSTALLED/packages.txt"
   ui_print "* 请重启完成 NoMount 策略交付与检查；旧版挂载将在重启后清除"
 }
 
@@ -67,9 +95,20 @@ set_permissions() {
   set_perm "$MODPATH/post-fs-data.sh" 0 0 0755
   set_perm "$MODPATH/post-mount.sh" 0 0 0755
   set_perm "$MODPATH/packages.txt" 0 0 0644
+  set_perm "$MODPATH/config.conf" 0 0 0644
   set_perm "$MODPATH/module.prop" 0 0 0644
   [ ! -d "$MODPATH/.policy_state" ] || set_perm_recursive "$MODPATH/.policy_state" 0 0 0755 0644
   [ ! -d "$MODPATH/policy" ] || set_perm_recursive "$MODPATH/policy" 0 0 0755 0644
 }
 
-[ -n "$MODPATH" ] && on_install && set_permissions
+# Last step only: a failed installation must leave the old module working.
+retire_legacy() {
+  [ -d "$LEGACY" ] || return 0
+  if touch "$LEGACY/remove"; then
+    ui_print "* 旧版 Salt Music音频增强 会在重启时自动卸载，设置已搬过来"
+  else
+    ui_print "! 请在重启前手动卸载旧版 Salt Music音频增强"
+  fi
+}
+
+[ -n "$MODPATH" ] && on_install && set_permissions && retire_legacy

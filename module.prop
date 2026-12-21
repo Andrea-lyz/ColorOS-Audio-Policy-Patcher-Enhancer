@@ -1,6 +1,7 @@
-id=SaltMusicEnhance
-name=Salt Music音频增强
-version=3.2.1
-versionCode=30201
+id=coloros_music_enhance
+name=ColorOS 音乐增强
+version=4.0.0
+versionCode=40000
 author=Andrea-lyz
-description=为ColorOS提供最佳音乐体验 | 修补 Multimedia + MetaAudio 策略 | 编辑packages.txt自定义包名
+description=为ColorOS提供最佳音乐体验 | 修补 Multimedia + MetaAudio 策略 | 88.2kHz 起直通 | 编辑packages.txt自定义包名
+updateJson=https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/releases/latest/download/update.json

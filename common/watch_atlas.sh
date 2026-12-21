@@ -2,7 +2,7 @@
 # shellcheck shell=sh
 MODDIR=$1
 [ -n "$MODDIR" ] || exit 1
-LOG="$MODDIR/saltmusic.log"
+LOG="$MODDIR/enhance.log"
 . "$MODDIR/common/policy.sh" || exit 1
 . "$MODDIR/common/atlas.sh" || exit 1
 boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
