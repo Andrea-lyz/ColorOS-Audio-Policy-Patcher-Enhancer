@@ -220,10 +220,13 @@ function pinPlaying() {
   if (pinned) unfolded.add(pinned);
 }
 
+// Players such as Tidal keep one output for songs of the same format that follow each other.
+const ROUTE_SAVED = '已保存，手动切歌后生效';
+
 function appCard(app) {
   const summary = el('p', { className: 'note' });
   const summarise = () => {
-    summary.textContent = [app.route === 'direct' ? '直通' : '默认',
+    summary.textContent = [app.route === 'default' ? '默认' : app.route === 'all' && state.lab === '1' ? '全部直通' : '直通',
       app.volume === 'global' ? '音量跟随通用' : app.volume === 'off' ? '音量不补偿' : `音量 ${decibel(Number(app.volume))}`].join(' · ');
   };
   summarise();
@@ -236,6 +239,16 @@ function appCard(app) {
     note.hidden = !note.textContent;
   };
   explain();
+  // Only with the experimental option: which songs go direct.
+  const rates = el('div', { className: 'field' }, el('span', { textContent: '哪些歌曲直通' }));
+  const drawRates = () => {
+    rates.hidden = state.lab !== '1' || app.route === 'default';
+    rates.replaceChildren(rates.firstChild, segments('哪些歌曲直通', [['direct', '88.2 kHz 起'], ['all', '所有采样率']], app.route, route => {
+      app.route = route;
+      save(ROUTE_SAVED);
+    }));
+  };
+  drawRates();
   const top = el('button', { className: 'app-top', type: 'button' }, icon(app.name),
     el('div', { className: 'app-title' }, el('h3', { textContent: label(app.name) }), summary));
   const remove = el('button', {
@@ -250,11 +263,13 @@ function appCard(app) {
   remove.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.500h6V7M6.500 7l.8 12.500h9.400L17.500 7M10.200 11v5M13.800 11v5"/></svg>移除播放器';
   const body = el('div', {},
     el('div', { className: 'field' }, el('span', { textContent: '走法' }),
-      segments('走法', [['default', '默认'], ['direct', '直通']], app.route, route => {
+      segments('走法', [['default', '默认'], ['direct', '直通']], app.route === 'default' ? 'default' : 'direct', route => {
         app.route = route;
         explain();
-        save('已保存，下一首开始生效');
+        drawRates();
+        save(ROUTE_SAVED);
       }), note),
+    rates,
     el('div', { className: 'field' }, el('span', { textContent: '直通时的音量补偿' }),
       volumeControl(`${label(app.name)} 音量补偿`, [['global', '跟随通用'], ['number', '单独调'], ['off', '不补偿']], app.volume,
         volume => { app.volume = volume; save(); })));
@@ -298,6 +313,8 @@ function drawCommon() {
     change(['volume', value]);
   }));
   $('direct').checked = state.direct === '1';
+  $('scope').textContent = state.lab === '1' ? '杜比和多声道的歌曲始终照系统原样播放。耳机和蓝牙不受影响。'
+    : '杜比、多声道和 44.1 / 48 kHz 的歌曲始终照系统原样播放。耳机和蓝牙不受影响。';
 }
 
 function drawNow() {
@@ -377,6 +394,7 @@ function drawRestart() {
 }
 
 function drawAbout() {
+  $('lab').checked = state.lab === '1';
   if (state.version) $('version').textContent = `当前 ${state.version}`;
   $('system').textContent = (state.system || '').replace('_', ' · ');
   $('dolby').textContent = state.dolby ? `已装 ${state.dolby}` : '';
@@ -480,7 +498,7 @@ function addApp(name) {
   unfolded.add(name);
   drawApps();
   $('apps').lastElementChild.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  change(['app', name, app.route, app.volume], `${label(name)} 已设为直通，下一首开始生效`);
+  change(['app', name, app.route, app.volume], `${label(name)} 已设为直通，手动切歌后生效`);
 }
 
 $('add').onclick = pickPlayer;
@@ -506,6 +524,12 @@ $('direct').onchange = () => {
   state.direct = $('direct').checked ? '1' : '0';
   drawRestart();
   change(['direct', state.direct], RESTART);
+};
+$('lab').onchange = () => {
+  state.lab = $('lab').checked ? '1' : '0';
+  drawApps();
+  drawCommon();
+  change(['lab', state.lab], state.lab === '1' ? '已打开，去“直通”页给播放器选“所有采样率”' : '已关闭，手动切歌后生效');
 };
 
 load().then(readUids).then(drawNow);

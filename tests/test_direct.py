@@ -28,12 +28,11 @@ XML = "/system_ext/etc/Multimedia_Daemon_List.xml"
 PATCHES = {
     EXT: {0x4c9a4: ("1fd90571", "1f5d0571")},
     APM: {0x4f310: ("1fdd0571", "1f610571"),
-          0x4f2b0: ("410b0054", "5a000014"),
-          0x4f538: ("00" * 20, "e8ee41b9e94740b93f01086b01f8ff5412000014")},
+          0x4f2b0: ("410b0054", "5a000014")},
 }
 # The added code (volume, apps), which Dolby module 1.5.6 does not have; test_direct_code.py runs it.
 WRITTEN = dict(build_direct.shell_patches())
-VOLUME = {0x4b048: "20013fd6", 0xb553c: "0041201e", 0xd7380: "00" * len(WRITTEN[0xd7380]), 0xd0: "80930a0000000000" * 2}
+VOLUME = {0x4b048: "20013fd6", 0x815c4: "00013fd6", 0x4f308: "c80240b9", 0x4f538: "00" * 20, 0xb553c: "0041201e", 0xd7380: "00" * len(WRITTEN[0xd7380]), 0xd0: "80930a0000000000" * 2}
 PATCHES[APM].update({offset: (old, WRITTEN[offset].hex()) for offset, old in VOLUME.items()})
 FAKE_NM = r'''#!/usr/bin/env python3
 import os, pathlib, sys
@@ -386,6 +385,25 @@ class DirectTests(Base):
         for bad in (("volume", "global"), ("volume", "20"), ("direct", "2"), ("tidal", "1")):
             self.web(*bad, code=2)
 
+    def test_every_rate_needs_the_experimental_option(self):
+        self.apps("com.example.one all 4\ncom.example.two direct global\n")
+        self.start()
+        def last():
+            return [c.split("=", 1)[1] for c in self.props() if c.startswith("debug.cme.app.")][-2:]
+        self.assertEqual(last(), ["17411", "1"])
+        self.assertIn("lab=0", self.web("state").splitlines())
+        self.web("lab", "1")
+        self.assertEqual(last(), ["17415", "1"])                        # at once, only the app set to "all"
+        self.assertIn("lab=1", self.web("state").splitlines())
+        self.assertIn("LAB_DIRECT_ALL=1", (self.mod / "config.conf").read_text())
+        self.web("app", "com.example.two", "all", "off")
+        self.assertEqual(last()[-1], "7")
+        self.web("lab", "0")
+        self.assertEqual(last(), ["17411", "3"])
+        self.assertIn("com.example.one all 4", (self.mod / "apps.conf").read_text())    # the choice is kept
+        for bad in (("lab",), ("lab", "2"), ("lab", "on"), ("app", "com.example.one", "every", "off")):
+            self.web(*bad, code=2)
+
     def test_web_page_policy_list_and_template(self):
         self.start()
         def state():
@@ -557,6 +575,8 @@ class DirectTests(Base):
             self.assertIn(f"DIRECT_{key}_OUT={sha(data)}\n", source)
         for offset, before in VOLUME.items():
             data[offset:offset + len(before) // 2] = bytes.fromhex(before)
+        # Dolby 1.5.6 hands the direct output over only within one session, without extra code.
+        data[0x4f538:0x4f54c] = bytes.fromhex("e8ee41b9e94740b93f01086b01f8ff5412000014")
         self.assertIn(f"DIRECT_APM_V156={sha(data)}\n", source)
 
 
@@ -653,6 +673,16 @@ class InstallTests(Base):
                 text = self.install()
                 self.assertEqual(self.option("DIRECT_VOLUME"), f"DIRECT_VOLUME={kept}")
                 self.assertEqual("音量补偿：设置为关闭" in text, value == "off")
+
+    def test_experimental_option_survives_an_upgrade(self):
+        own = self.modules / "coloros_music_enhance"
+        own.mkdir()
+        (own / "packages.txt").write_text("com.own.player\n")
+        for value, kept in (("1", "1"), ("0", "0"), ("x", "0"), (None, "0")):
+            shutil.copy(ROOT / "config.conf", self.new)
+            (own / "config.conf").write_text("" if value is None else f"LAB_DIRECT_ALL={value}\n")
+            self.install()
+            self.assertEqual(self.option("LAB_DIRECT_ALL"), f"LAB_DIRECT_ALL={kept}")
 
     def test_template_survives_an_upgrade(self):
         own = self.modules / "coloros_music_enhance"

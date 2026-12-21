@@ -3,6 +3,7 @@
 //
 // Every app can have the property debug.cme.app.<app id> (written by common/apps.sh and the web page):
 //     bit 0       give this app direct output
+//     bit 2       with bit 0: from 44.1 kHz instead of 88.2 kHz
 //     bit 1       bits 8-15 hold its own volume offset + 64, used instead of debug.cme.direct_volume
 // Offsets are -12..12 dB; any other value switches the compensation off. Missing means 0.
 
@@ -10,11 +11,17 @@
     .equ    PROPERTY_GET_INT32, 0xd60d8     // PLT entry
     .equ    CLIENTS, 0xdb200                // zeroed and unused end of the .bss page
     .equ    SLOTS, 8
+    .equ    ANY_RATE, CLIENTS + 8 * SLOTS + 4       // 1 while a request of a bit 2 app is on its way
+    .equ    IS_ACTIVE, 0xd5d78              // PLT entry: AudioOutputDescriptor::isActive(uint32_t inPastMs)
+    .equ    GET_PHONE_STATE, 0x7d2f8        // AudioPolicyManager::getPhoneState()
 
     .text
 code:
-    b       direct_volume                   // fixed entry points for the two hooks
+    b       direct_volume                   // fixed entry points for the hooks
     b       direct_route
+    b       effects_gate
+    b       open_gate
+    b       takeover
 
 // AudioPolicyManager::getOutputForAttrInt asks for an output at 0x4b048:
 //     blr x9               <- replaced by: bl direct_route
@@ -23,13 +30,23 @@ code:
 // The caller keeps the uid at [sp, #0x5c]. The device is already chosen, so only the speaker is affected.
 // For a listed app the request becomes the one a player makes when it asks for direct output itself.
 // If no direct output can be opened, ask again with the original flags: exactly the untouched behaviour.
+// Below 88.2 kHz the system refuses direct output in two places; see the gates below. A player that asks
+// for direct output itself needs no change here but has to pass them too.
 direct_route:
     ldr     w10, [x5]
     tst     w10, #~8                        // nothing requested, or deep buffer
     b.eq    1f
     and     w11, w10, #~8
     cmp     w11, #1                         // the player asked for direct output itself
-    b.eq    2f
+    b.ne    0f
+    ldr     w11, [sp, #0x5c]
+    mov     x17, x30
+    bl      remember
+    mov     x30, x17
+    ldr     w11, [x4]
+    ldr     w12, rate
+    cmp     w11, w12
+    b.lo    1f
 0:  mov     x16, x9
     br      x16
 
@@ -46,19 +63,14 @@ direct_route:
     ldp     w11, w12, [x4]
     cmp     w12, #3                         // AUDIO_CHANNEL_OUT_STEREO
     b.ne    0b
-    ldr     w12, rate
+    ldr     w12, low_rate
     cmp     w11, w12
     b.lo    0b
     ldrb    w11, [x4, #0xb]                 // linear PCM
     cbnz    w11, 0b
-    b       3f
-2:  ldr     w11, [sp, #0x5c]                // only remember who it is
-    mov     x17, x30
-    bl      remember
-    mov     x30, x17
-    b       0b
 
-3:  ldr     w11, [sp, #0x5c]
+    ldr     w10, [x5]                       // remember changes it
+    ldr     w11, [sp, #0x5c]
     ldrb    w12, [sp]
     paciasp
     stp     x29, x30, [sp, #-0x70]!
@@ -72,17 +84,37 @@ direct_route:
     mov     w0, w11
     bl      app_setting
     tbz     w0, #0, 4f
+    ldr     x4, [sp, #0x30]
+    ldr     w11, [x4]
+    ldr     w12, rate
+    cmp     w11, w12
+    cset    w12, lo
+    bic     w11, w12, w0, lsr #2            // a low rate, but the app is not set to every rate
+    tbnz    w11, #0, 4f
+    str     w12, [sp, #0x6c]
+    ldr     x0, [sp, #0x10]
+    bl      code + GET_PHONE_STATE - BASE   // ringing or in a call: leave everything as it is
+    cbnz    w0, 4f
     ldr     w11, [sp, #0x60]
     ldr     w2, [sp, #0x20]
     bl      remember
     ldr     x5, [sp, #0x38]
+    ldr     w10, [sp, #0x58]
+    tst     w10, #1
+    b.ne    3f
     mov     w10, #1                         // AUDIO_OUTPUT_FLAG_DIRECT
     str     w10, [x5]
+3:  ldr     w12, [sp, #0x6c]
+    adr     x11, code + ANY_RATE - BASE
+    str     w12, [x11]
     bl      5f
-    ldr     x5, [sp, #0x38]
-    ldr     w10, [x5]
-    tbnz    w10, #0, 6f                     // got it
+    adr     x11, code + ANY_RATE - BASE
+    str     wzr, [x11]
     ldr     w10, [sp, #0x58]
+    tbnz    w10, #0, 6f                     // its own request: the system has already fallen back
+    ldr     x5, [sp, #0x38]
+    ldr     w11, [x5]
+    tbnz    w11, #0, 6f                     // got it
     str     w10, [x5]
 4:  bl      5f
 6:  ldp     x29, x30, [sp], #0x70
@@ -104,6 +136,67 @@ direct_route:
     ldp     x29, x30, [sp], #0x20
     autiasp
     ret
+
+// getOutputForDevices lets the effects code of the system extension look at the request at 0x815c4:
+//     blr x8               <- replaced by: bl effects_gate
+//     forceOutputForMusicEffects(x0 this, x1 bool&, x2 flags*, x3 devices, w4 session, w5 stream, x6 audio_config_t*)
+// It removes the direct flag below 88.2 kHz. A marked request is shown to it as 88.2 kHz.
+effects_gate:
+    adr     x16, code + ANY_RATE - BASE
+    ldr     w16, [x16]
+    cbnz    w16, 1f
+    mov     x16, x8
+    br      x16
+1:  paciasp
+    stp     x29, x30, [sp, #-0x70]!
+    mov     x29, sp
+    ldp     q0, q1, [x6]                    // audio_config_t, 0x58 bytes
+    ldp     q2, q3, [x6, #0x20]
+    ldr     q4, [x6, #0x40]
+    ldr     x9, [x6, #0x50]
+    stp     q0, q1, [sp, #0x10]
+    stp     q2, q3, [sp, #0x30]
+    str     q4, [sp, #0x50]
+    str     x9, [sp, #0x60]
+    add     x6, sp, #0x10
+    ldr     w9, rate
+    str     w9, [x6]
+    blr     x8
+    ldp     x29, x30, [sp], #0x70
+    autiasp
+    ret
+
+// openDirectOutput looks at the rate at 0x4f308 while an effect is on that cannot be offloaded:
+//     ldr w8, [x22]        <- replaced by: bl open_gate
+// Below 88.2 kHz it refuses. Only w8, x16 and x17 change.
+open_gate:
+    ldr     w8, [x22]
+    adr     x16, code + ANY_RATE - BASE
+    ldr     w16, [x16]
+    cbz     w16, 1f
+    ldr     w8, rate
+1:  ret
+
+// There is only one direct output. openDirectOutput has found it open at 0x4f538 (x23 = its descriptor):
+//     ldr w0, [sp, #0x44]; bl takeover; tbz w0, #0, <keep it>; b <close it>
+// It may be closed if it was opened for the same session w0, which is the player's previous song,
+// or if nothing plays through it: a paused player would otherwise block all others.
+takeover:
+    ldr     w8, [x23, #0x1ec]
+    cmp     w8, w0
+    mov     w0, #1
+    b.eq    1f
+    paciasp
+    stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
+    mov     x0, x23
+    mov     w1, wzr
+    bl      code + IS_ACTIVE - BASE
+    ldp     x29, x30, [sp], #16
+    autiasp
+    and     w0, w0, #1
+    eor     w0, w0, #1
+1:  ret
 
 // Note that session w2 belongs to uid w11. Only x10 and x12-x15 change.
 // The policy manager holds its lock here and in checkAndSetVolume.
@@ -223,6 +316,7 @@ direct_volume:
 
     .balign 4
 rate:       .word   88200
+low_rate:   .word   44100
 users:      .word   100000                      // uids per user
 minimum:    .float  -100.0
 slope:      .float  0.3252033                   // 4 / 12.3

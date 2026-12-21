@@ -11,6 +11,8 @@
 - **扬声器直通音量**：直通没有杜比和手机自带音效抬音量，平时听着比混音小。现在按音量档位自动补偿：74 档（满 160）及以下加 4 dB，往上逐渐减少，120 档起不加。`config.conf` 的 `DIRECT_VOLUME` 可以再加减几 dB 或关掉。耳机、蓝牙和混音不变。
 - **设置页面**：在 KernelSU 里点开模块就能用。每个播放器可选“默认”或“直通”，像 Tidal 这样不申请直通的播放器，88.2 kHz 及以上的双声道歌曲也能在扬声器上直通；直通音量可以按播放器单独调，松手就能听到；还能打开 Tidal 的 24 位输出。杜比、多声道、44.1 / 48 kHz、耳机和蓝牙照旧。
 - **音效名单和模板**：不用再手写 `packages.txt`，在同一页面的“音效”里从应用列表选。模板可以在 QQ音乐（默认）、ColorOS 自带的音乐、网易云音乐里三选一（[#1](https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/issues/1)），改完重启生效。
+- **实验室功能**：“关于”页新增开关“44.1 / 48 kHz 也直通”，默认关。打开后可以让选中的播放器所有双声道歌曲都在扬声器上直通，代价是没有杜比和系统音效，音量可能偏小。通话、通知、其他应用、耳机和蓝牙不变。
+- **直通口让位**：占着直通口的播放器暂停后，会让给正在播放的那个；还在出声的不会被抢。
 - 直通部分出问题会自己退回：连续两次开机没完成就停用；audioserver 反复重启时立即换回原厂文件；别的模块占用了同一个库时不去碰。
 - 模块状态同时显示策略和直通两部分的结果。
 - 支持 KernelSU 在线更新，以后的新版会在管理器里提示。
@@ -25,6 +27,8 @@
 - **App list and template**: apps are now picked from a list on the same page instead of editing `packages.txt`. Their entries can be copied from QQ Music (default), the built-in Music app or NetEase Cloud Music ([#1](https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/issues/1)); reboot to apply.
 - The direct part backs out on its own: it is disabled after two unfinished boots, the stock files return at once if audioserver keeps restarting, and files already replaced by another module are left alone.
 - The module status shows the result of both parts.
+- **Experimental**: a switch on the 关于 page, off by default, lets chosen players send 44.1/48 kHz stereo direct to the speaker as well. Those songs lose Dolby and the phone's effects and may sound quieter. Calls, notifications, other apps, headphones and Bluetooth are unchanged.
+- **Sharing the direct output**: a paused player gives it up to the one that wants to play; one that is audible keeps it.
 - Supports KernelSU online updates.
 - Verified on 2026-12-21 (PJZ110, ColorOS 17.0.2.300, KernelSU + NoMount): installed over 3.2.1, the old module was removed at reboot and the list kept; direct output was reused from Dolby module 1.5.6 and taken over after that module was updated; Salt Player Direct PCM stayed direct across 88.2k → 96k → 88.2k; direct volume on the speaker went from −23.3 to −19.3 dB at step 74, the offset and off apply at the next volume change, and the mixer path is unchanged.
 
