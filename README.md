@@ -2,82 +2,111 @@
 
 > ColorOS Audio Policy Patcher Enhancer · 原名“Salt Music音频增强” · 依赖 NoMount 元模块
 
-一个面向 ColorOS 的系统无修改音乐增强模块，做两件互不影响的事：让你指定的音乐应用用上系统自带的音乐音效策略；让播放器从 88.2 kHz 起就能直通，不申请直通的（如 Tidal）也可以在页面里指定（目前只适配 PJZ110 的一个系统版本，见 [88.2 kHz 直通](#882-khz-直通)）。
+给 ColorOS 的音乐模块，不改系统文件，在 KernelSU 里点开就能设置。它做两件互不影响的事：
 
-策略部分是音频策略补丁。它以 OEM 已有音乐策略为模板，为 Salt Music 或你指定的其他应用补充 Multimedia 与 MetaAudio 策略条目。系统与在线 XML 分别生成补丁，保留各自版本及全部原有策略，由 ROM 按原有规则选择和仲裁；OTA、云控或包名变化在下次开机时检查并重建，没有后台热重载。
+- **直通**：让播放器从 88.2 kHz 起绕过系统混音直接输出，Tidal 这类自己不申请直通的也可以指定。**目前只适配一加 13（PJZ110）的 ColorOS 17.0.2.300**，其他系统上自动跳过。
+- **音效名单**：让你选的音乐应用用上系统自带的音乐音效，照着 QQ音乐、自带音乐或网易云音乐的策略来。
 
 [English](#english)
 
 ## 功能
 
-- 启动期最多等待 120 秒只读核验 Atlas 文件视图，不再进入或挂载进程命名空间
-- 分别修补 Multimedia、MetaAudio 的系统策略和存在的在线云控策略，每个实际目标使用自己的源 XML
-- 保留各份 XML 的原版本和全部原有策略，仅克隆模板补充配置包名，不以一个源覆盖其他策略文件
-- 模板三选一：QQ音乐 `com.tencent.qqmusic`（默认）、ColorOS 自带的音乐 `com.heytap.music`、网易云音乐 `com.netease.cloudmusic`；某份策略里没有选中的应用时，依次改用自带音乐、QQ音乐、网易云音乐
-- 在 KernelSU 里点开模块，从应用列表里选要加的应用（存在 `packages.txt`）；安装、升级和同版本重装均保留已有包名配置
-- 统一读取包名、检查 XML 结构及版本、克隆模板，并结合源文件、配置、补丁引擎及输出哈希校验缓存
-- 开机时先准备全部目标，再注册 NoMount 规则；准备失败时不交付旧产物
-- 系统策略生成标准 `system/system_ext/etc/` 目录树，在线 `/data` 策略显式注册 NoMount 规则；不生成真实策略挂载
-- 88.2 kHz 起直通，同一播放器切换采样率时直通不断；`config.conf` 里可关，系统版本不匹配时自动跳过，不影响策略部分
-- 每个播放器可单独选“默认”或“直通”，不申请直通的播放器也能在扬声器上直通
-- 扬声器直通的音量按档位自动补偿，可统一微调，也可按播放器单独调
-- 在 KernelSU 里点开模块就能设置，另带 Tidal 24 位输出开关
-- 带 `updateJson`，新版会在 KernelSU 管理器里提示更新
+**直通**（设置页面的“直通”页）
 
-## 兼容性与验证范围
+- 88.2 kHz 及以上的歌在扬声器上不再转成 48 kHz 走混音；系统原本 96 kHz 起才行
+- 每个播放器单独选“默认”或“直通”，不会影响其他应用
+- 直通没有杜比和系统音效抬音量，所以按音量档位自动补偿，可以统一调，也可以每个播放器单独调
+- 切歌换采样率时直通不断；暂停的播放器会让出直通口
+- Tidal 24 位输出开关
+- 实验室功能：选中的播放器 44.1 / 48 kHz 也直通，默认关
 
-- 目标平台延续原有的 ColorOS 15 及以上支持范围，具体取决于设备上的 OEM 策略结构
-- 特定 PJZ110（ColorOS 17 / Android 17）已完成 v3.2.1 冷启动检查；Salt 播放期日志确认 MetaAudio 空间音频（`IsSpat(Y)`）、Spatializer 和 Relative World 头部追踪均已触发。这不代表所有 ColorOS 15–17 设备均已实测兼容
-- 必须启用 NoMount 元模块并重启，确保 `/data/adb/modules/nomount/bin/nm version` 可用；以 KernelSU + NoMount 为迁移目标，APatch + NoMount 尚未完整验证，传统 Magisk 挂载不再支持
+**音效名单**（“音效”页）
 
-- 88.2 kHz 直通只认 PJZ110 ColorOS 17.0.2.300 的两个音频策略库（按 SHA-256 核对），其他系统上只有策略部分生效
+- 从应用列表里选，不用手写包名；模板三选一
+- 系统策略和在线云控策略各自打补丁，保留原版本和全部原有条目
+- 系统更新、云控更新或改了名单后，下次开机自动检查并重建
 
-不同机型和 ColorOS 版本的策略结构可能不同。安装前请保留可用的恢复方式。缺少源文件、源 XML 损坏、结构或版本检查失败，以及缺少可用模板时，会明确报告失败。MetaAudio 不会在模板缺失时编造默认条目。
+**其他**
 
-模块状态表示 NoMount 规则、策略文件视图与包名配置检查结果；PJZ110 的本次播放效果另有运行日志验证。具体音效仍取决于 ROM、应用和音频设备。
+- 只通过 NoMount 交付，不挂载、不改系统文件，停用后重启即恢复
+- 直通部分连续两次开机没完成就自动停用
+- 支持 KernelSU 在线更新
+
+## 兼容性
+
+| 部分 | 支持范围 |
+|---|---|
+| 音效名单 | ColorOS 15 及以上，取决于系统里的策略结构；实测过 PJZ110 · ColorOS 17 |
+| 直通 | 只有 PJZ110 · ColorOS 17.0.2.300，开机时按 SHA-256 核对两个音频策略库，对不上就跳过。其他版本见[适配教程](#适配其他系统版本与机型) |
+
+- 必须先启用 NoMount 元模块并重启。实测环境是 KernelSU + NoMount；APatch + NoMount 没有完整验证，不再支持传统 Magisk 挂载。
+- 安装前请保留可用的恢复方式。缺少源文件、XML 损坏、检查不通过或找不到模板时，会明确报告失败，不会编造条目。
+- “策略已就绪”表示规则、文件和名单检查通过，具体音效仍取决于系统、应用和音频设备。
 
 ## 下载与安装
 
-1. 从 [Releases](https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/releases) 下载已发布的 ZIP，或使用本地构建产物。
-2. 先启用 NoMount 元模块并重启，再在 KernelSU（或待验收的 APatch）管理器中刷入 ZIP。
-3. 重启设备，查看本次启动日志和检查结果。
+1. 启用 NoMount 元模块并重启。
+2. 从 [Releases](https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/releases) 下载 ZIP，在 KernelSU 管理器里刷入。
+3. 重启。模块描述里的“状态”会写明两部分的结果。
+4. 在 KernelSU 里点开本模块，按需要设置。
+
+**同时用[杜比模块](https://github.com/Andrea-lyz/dolby-pjz110-fix)的**：88.2 kHz 直通原来在它的 1.5.6 里，1.6.0 起移到本模块。先装本模块，再更新杜比模块，然后重启一次即可，原来的开关设置会沿用。不需要杜比也可以单独用本模块。
 
 ### 从 Salt Music音频增强（3.2.1 及更早）升级
 
 4.0.0 起模块 ID 从 `SaltMusicEnhance` 改成 `coloros_music_enhance`，管理器会把它当成另一个模块。直接刷入新版即可，不用先卸载：安装时会搬走旧版的 `packages.txt` 和原始策略副本，成功后给旧版打上卸载标记，重启时由管理器删掉。安装失败时旧版原样保留。3.2.1 及更早没有在线更新，要手动刷一次。
 
-完整中英文更新日志见 [CHANGELOG.md](CHANGELOG.md)。
+安装不会改动正在使用的模块目录，都在重启后生效。升级和重装保留全部设置。更新日志见 [CHANGELOG.md](CHANGELOG.md)。
 
-全新安装的默认配置包含 Salt Music：
+## 使用
 
-```text
-com.salt.music
-```
+### 直通
 
-安装只处理本次安装目录，不修改现有已安装模块目录。若策略已被旧版挂载或 NoMount 重定向，不会把补丁误存为原始策略，生成延迟到下次开机。升级必须重启以清除旧挂载，不能靠热替换脚本完成后端迁移。
+1. “直通”页点“添加”，选播放器。新加的播放器默认就是“直通”。
+2. 手动切一首歌。有的播放器要切两次；Tidal 连续播放同样格式的歌时一直用同一条通道，不切歌就不变。
+3. 页面顶部会显示正在放的歌走的是直通还是混音，以及采样率和音量。
 
-## 自定义应用包名
+| 选项 | 作用 |
+|---|---|
+| 走法：默认 | 照系统原样。播放器自己申请直通的（如椒盐音乐的 Direct PCM）仍会直通，88.2 kHz 起 |
+| 走法：直通 | 88.2 kHz 及以上的双声道歌曲在扬声器上直通 |
+| 直通时的音量补偿 | 跟随通用、单独加减 −12 ～ 12 dB，或不补偿；松手就能听到 |
+| 24 位输出 | 只在 Tidal 的卡片里。Tidal 默认把 24 位歌曲截成 16 位再播放，打开后完整输出；切换时会关掉 Tidal |
 
-安装后编辑：
+- 直通的声音不经过杜比和系统音效，这是直通本来的样子。想要杜比的播放器选“默认”。
+- 杜比、多声道、硬件解码、游戏和通知声始终照系统原样；耳机、蓝牙和 USB 不会被改成直通。
+- 直通口只有一路。占着它的播放器暂停后，会让给正在播放的那个；还在出声的不会被抢，后来的走混音。
+- 应用分身和本体共用一份设置。
 
-```text
-/data/adb/modules/coloros_music_enhance/packages.txt
-```
+### 实验室功能：44.1 / 48 kHz 也直通
 
-一般不用手动改：在 KernelSU 里点开本模块，到“音效”页选应用和模板，重启生效。手动编辑时，每行填写一个完整 Android 应用包名，不填写应用显示名称或用逗号拼接多个包名。空行和以 `#` 开头的整行注释会被忽略。例如：
+在“关于”页打开（默认关），播放器卡片里会多出“88.2 kHz 起 / 所有采样率”。
 
-```text
-# 保存后重启生效
-com.salt.music
-com.netease.cloudmusic
-com.kugou.android
-```
+- 选“所有采样率”后，这个播放器的所有双声道歌曲在扬声器上都不再有杜比和系统音效，音量可能偏小。
+- 扬声器硬件固定 48 kHz，44.1 kHz 仍要转换一次，只是改由音频芯片来做。
+- 只替选中的播放器放行，系统的门槛不变，通话、通知、其他应用、耳机和蓝牙照旧。响铃和通话时不替播放器申请直通；通话中切过歌的，挂断后再手动切一次才回到直通。
 
-读取时兼容 UTF-8 BOM 和 CRLF 换行，去除行首尾空白并对重复包名去重。包名至少包含以 `.` 分隔的两段；每段以英文字母或下划线开头，后续仅接受英文字母、数字和下划线。仅支持整行注释，不要在包名后追加注释。非法行会明确报错，不能静默跳过；文件缺失或没有有效条目且无非法行时，回退到 `com.salt.music`，因此清空列表不会停用补丁。
+### 音效名单和模板
 
-模板存在 `config.conf` 的 `POLICY_TEMPLATE`（`qqmusic`、`heytap`、`netease`），对名单里所有应用生效，升级时保留。三者的条目不完全相同，例如音轨淡入淡出的参数，自带音乐是 5，另两个是 7；网易云音乐还在系统的强制混音名单里，可能影响直通。用 QQ音乐模板时如果遇到定时关闭失效、没放完就跳到下一首（[#1](https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/issues/1)），可以换成自带音乐试试。模板条目里写着模板应用自己进程名的，不会复制。
+在“音效”页选应用和模板，重启生效。
 
-两类策略通过同一个入口读取并检查包名配置。保存后重启设备，配置变化在下次开机参与缓存检查和补丁重建；没有后台热重载。升级和同版本重装都会保留已有的 `packages.txt`，不会自动用默认包名覆盖自定义列表。
+| 模板 | 说明 |
+|---|---|
+| QQ音乐（默认） | 音轨淡入淡出参数为 7 |
+| 音乐（ColorOS 自带） | 淡入淡出参数为 5。用 QQ音乐模板时如果定时关闭失效、没放完就跳下一首（[#1](https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/issues/1)），可以换成它试试 |
+| 网易云音乐 | 淡入淡出参数为 7；它还在系统的强制混音名单里，可能影响直通 |
+
+模板对名单里所有应用生效。某份策略里没有选中的应用时，依次改用自带音乐、QQ音乐、网易云音乐。模板条目里写着模板应用自己进程名的，不会复制。
+
+### 手动编辑
+
+一般用不到。三个文件都在 `/data/adb/modules/coloros_music_enhance/`，升级时保留，直接改要重启生效。
+
+| 文件 | 内容 |
+|---|---|
+| `packages.txt` | 音效名单，一行一个包名；`#` 开头的整行是注释。有写错的行会报错；清空等于默认的 `com.salt.music` |
+| `apps.conf` | 直通设置，一行一个 `包名 走法 音量`，例如 `com.aspiro.tidal direct 4`。走法 `default` / `direct` / `all`（所有采样率，要打开实验室功能）；音量 `global` / `-12`～`12` / `off` |
+| `config.conf` | `POLICY_TEMPLATE` 模板、`DIRECT_88K` 直通总开关、`DIRECT_VOLUME` 通用音量、`LAB_DIRECT_ALL` 实验室功能 |
 
 ## 工作原理
 
@@ -100,27 +129,11 @@ OTA、云控文件更新和包名修改均在下次开机检查并重建。`serv
 
 ## 88.2 kHz 直通
 
-播放器自己申请直通输出（如椒盐音乐的 Direct PCM）时，系统原本只给 96 kHz 起的歌直通，88.2 kHz 会被转成 48 kHz 走混音。这部分把门槛放到 88.2 kHz。
+系统原本只给 96 kHz 起的歌直通，88.2 kHz 会被转成 48 kHz 走混音。这部分把门槛放到 88.2 kHz，并能替指定的播放器申请直通。用法见[使用](#使用)，这里是原理和实测。
 
-- 默认打开。`config.conf` 的 `DIRECT_88K` 改成 `0` 可关，重启生效；升级时保留设置。
-- 44.1 / 48 kHz 照系统原样走混音；不申请直通或硬件解码（offload）的播放器不受影响，除非在下面的页面里选了“直通”。
-- 直通的声音不经过杜比和手机自带音效，和系统原来的 96 kHz 直通一样。
-- 这部分原来在[杜比模块](https://github.com/Andrea-lyz/dolby-pjz110-fix) 1.5.6 里。杜比模块还是 1.5.6 时由它提供，本模块认出来就不重复挂，状态显示“由旧版杜比模块提供”，开关也以它的 `config.conf` 为准，也没有下面的音量补偿。第一次安装本模块时会沿用杜比模块里的开关。
-
-### 设置页面和每个播放器的走法
-
-在 KernelSU 管理器里点开本模块，可以：
-
-- 给播放器选走法。“直通”：88.2 kHz 及以上的双声道 PCM 歌曲在扬声器上走直通，手动切歌后生效（有的播放器要切两次；Tidal 连续播放同样格式的歌时一直用同一条通道，不切歌就不变）；“默认”：照系统原样，播放器自己申请直通的仍会直通。
-- 直通口只有一路。占着它的播放器暂停后，会让给正在播放的那个；还在出声的不会被抢。
-- 实验室功能（“关于”页，默认关）：打开后，播放器卡片里可以选“所有采样率”，44.1 / 48 kHz 的双声道歌曲也走直通。这些歌在扬声器上不再有杜比和系统音效，音量可能偏小；扬声器硬件固定 48 kHz，44.1 kHz 仍要转换一次，只是由音频芯片来做。只替选中的播放器放行，系统的门槛不变，通话、通知、其他应用、耳机和蓝牙照旧；响铃和通话时不会替播放器申请直通。
-- 调直通音量。每个播放器可以跟随通用设置、单独加减 −12 ～ 12 dB，或不补偿；松手就能听到。
-- 开关 Tidal 的 24 位输出，在它自己的卡片里，添加 Tidal 后才有。Tidal 默认把 24 位歌曲截成 16 位再播放；这个开关打开它自带但默认关着的浮点输出。切换时会关掉 Tidal。
-- 看正在放的歌走直通还是混音，开关整个直通功能（重启生效）。
-
-杜比、多声道、44.1 / 48 kHz、硬件解码、游戏和通知声始终照系统原样；耳机、蓝牙和 USB 也不会被改成直通。直通口被占用时，按原来的参数再向系统申请一次，结果和没有本模块时一样。
-
-设置存在 `apps.conf`，一行一个 `包名 走法 音量`，例如 `com.aspiro.tidal direct 4`；升级时保留，直接改文件要重启生效。应用分身和本体共用一份设置。
+- 总开关是“直通”页的“直通功能”，也就是 `config.conf` 的 `DIRECT_88K`，重启生效。
+- 申请不到直通时，按原来的参数再向系统申请一次，结果和没有本模块时一样。
+- 杜比模块还是 1.5.6 时由它提供直通，本模块认出来就不重复挂：状态显示“由旧版杜比模块提供”，开关以它的 `config.conf` 为准，也没有音量补偿和按播放器设置。
 
 ### 扬声器直通的音量
 
@@ -179,15 +192,165 @@ grep Direct /data/adb/modules/coloros_music_enhance/enhance.log
 dumpsys media.audio_flinger | grep -E '^Output thread|Sample rate:'
 ```
 
-### 适配新系统版本
+## 适配其他系统版本与机型
 
-系统更新后两个库变了，状态会显示“不支持此系统版本”，照原厂 96 kHz 起直通。要继续用：
+先看你要的是哪部分：
 
-- 扩展库里在 `handlePcmDirectOutputEffects` 找 `lsr w8, w8, #8; cmp w8, #0x176; b.hi`。
-- 本体里在 `openDirectOutput` 找 `lsr w8, w8, #8; cmp w8, #0x177; b.hs`；打印 `can't open new direct pcm output for session` 之前的 `cmp w24, #0x1; b.ne`（目标是 AOSP 让位循环）；让位循环里打印 `closeOutput %d to prioritize` 的 ALOGV 那段（换成会话号比较，偏移看复用直通口时和 `[sp,#0x44]` 比较的那个字段）。
-- 音量：在 `checkAndSetVolume` 里找最后把 dB 交给 `outputDesc->setVolume`（虚表 `+0x60`）的 `fmov s0, s8`，确认当时输出描述、设备集合各在哪个寄存器，输出标志看 `releaseOutput` 怎么判断 DIRECT；改 `tools/direct.S` 和 `tools/build_direct.py` 里的地址，再用 `python tools/build_direct.py --write <原厂库目录>` 写进脚本并得到新的校验值。
-- 走法：在 `getOutputForAttrInt` 里找调用 `getOutputForDevices` 的 `blr x9`（参数里有设备集合、会话号、attributes、config、flags），确认 uid 存在栈上哪里；会话表放在 `.bss` 那一页的末尾，确认没人用。
-- 更新 `common/direct.sh` 的校验值和十进制偏移（代码段文件偏移等于地址），用 `DIRECT_STOCK_DIR=<两个原厂库所在目录> python3 tests/test_direct.py` 核对，再上真机。
+| 部分 | 换系统版本或机型时 |
+|---|---|
+| 音效名单 | 一般不用改代码。开机时读手机自己的策略文件来打补丁；路径或结构不同才要改 |
+| 直通 | 只认登记过的两个系统库。对不上就跳过，状态显示“88.2k直通不支持此系统版本”，系统照原厂 96 kHz 起直通，不会出问题；要用就得重新定位 |
+
+不会看汇编也没关系，用下面的提示词交给 AI。想自己做的，看后面两个场景。
+
+### 快速方式：交给 AI 只读手机自动适配（推荐）
+
+**准备条件**：
+
+1. 电脑上克隆本仓库，装好 `adb`、Python 3（`pip install unicorn`）和 Android NDK 29；测试脚本要在 Linux 或 WSL 里跑。
+2. 手机打开 USB 调试连上电脑，已有 Root，并启用了 NoMount 元模块。
+3. 用能运行终端命令的 AI 编程助手打开仓库目录，**完整复制下面的提示词**发给它。它会先只读采集，未经你确认不会改手机。
+
+```text
+请帮我把当前仓库的「ColorOS 音乐增强」模块适配到我现在通过 ADB 连接的这台手机。
+
+【硬性安全规则】
+1. 采集和分析阶段对手机严格只读：只允许 `adb shell` 只读查询和把系统文件 `adb pull` 到电脑。不许写入手机、改系统属性、加删 NoMount 规则、写进程内存、刷模块、重启手机或重启 audioserver。
+2. 绝不猜偏移。每个补丁点都要用反汇编的前后指令和所在函数证明；有一处证明不了，就保持直通功能“不支持”，只适配能确定的部分，并如实告诉我。
+3. 必须保留 common/direct.sh 的保护：改之前和改之后都核对 SHA-256、两个库要么都换要么都不换、连续两次开机没完成就停用、audioserver 反复重启时撤掉规则。audioserver 崩溃会让整机没声音，不要为了通过检查而放宽这些条件。
+4. 原厂库、反汇编文件不能提交到仓库，也不要上传到任何地方。放在仓库外面，或放在已被 .gitignore 忽略的「问题排查/」目录。
+5. 改代码之前先给我诊断报告，等我确认。
+
+【第 1 步：只读采集】
+1. 系统：ro.product.model、ro.product.device、ro.build.version.sdk、ro.build.display.id、ro.build.fingerprint。
+2. 环境：Root 方案（KernelSU / APatch / Magisk）；/data/adb/modules/nomount/bin/nm version；nm rule list 里和 audiopolicy、Multimedia_Daemon、Meta_Audio_Policy 有关的规则；本模块和 dolby_pjz110_fix 有没有装、什么版本。
+3. 直通用的两个库，算 SHA-256，和 common/direct.sh 里的 DIRECT_EXT_STOCK / OUT、DIRECT_APM_STOCK / OUT / V156 比较：
+   - /system_ext/lib64/libaudiopolicyextimpl.so
+   - /system/lib64/libaudiopolicymanagerdefault.so
+   注意：本模块或杜比模块 1.5.6 正在生效时，读到的是改过的库，不是原厂的。校验值等于 OUT 或 V156，或者 nm rule list 里有这两个路径，就停下来告诉我，让我先关掉直通功能并重启，再拉取原厂文件。
+4. 手机有没有直通口：dumpsys media.audio_policy 里有没有 "direct_pcm_out"，它支持哪些采样率和格式。没有就说明直通部分不适用。
+5. 音效名单用的策略文件是否存在、版本号、有没有 com.tencent.qqmusic / com.heytap.music / com.netease.cloudmusic 条目：
+   - /system_ext/etc/Multimedia_Daemon_List.xml、/system_ext/etc/Meta_Audio_Policy.xml
+   - /data/oplus/multimedia/Multimedia_Daemon_Online_List.xml、/data/oplus/multimedia/Meta_Audio_Policy_Online.xml
+6. 已装本模块的话，再读 enhance.log、.policy_state/errors 和 .policy_state/direct。
+
+【第 2 步：诊断报告，等我确认】
+1. 属于 README「适配其他系统版本与机型」里的哪个场景。
+2. 音效名单：能不能直接用；不能的话差在哪个路径、哪个模板或哪种 XML 结构。
+3. 直通：用 NDK 的 llvm-objdump -d -C 反汇编两个原厂库，按 README 的「补丁点」表逐个定位，列成表：旧地址、新地址、所在函数、前后各 3 条指令、是否确定。同时核对 README 列出的寄存器、栈位置、结构体偏移和空白区。
+4. 哪些改动有风险，哪些没法在电脑上验证。
+
+【第 3 步：我确认后，新建分支修改并离线测试】
+1. 新建分支 port/<机型>-<系统版本>，按 README「要改的文件」逐个改。除了明确要适配的内容，不改其他行为。
+2. 先改 tools/direct.S 和 tools/build_direct.py 的地址，再运行：
+   python3 tools/build_direct.py --write <原厂库目录> <输出文件>
+   它会核对每个补丁点的原始字节，并打印新的校验值。原始字节对不上时，去查清楚原因，不要改掉检查。
+3. 反汇编输出文件，确认每个跳转落在预期的入口、每个 bl 落在预期的函数、新增代码完全在可执行段里、没有盖到别的代码。
+4. 在 Linux 或 WSL 里跑通并汇报：
+   python3 tests/test_policy.py
+   python3 tests/test_nomount.py
+   python3 tests/test_atlas.py
+   python3 tests/test_atlas_watch.py
+   DIRECT_STOCK_DIR=<原厂库目录> python3 tests/test_direct.py
+   DIRECT_STOCK_DIR=<原厂库目录> NDK_BIN=<NDK 的 bin 目录> python3 tests/test_direct_code.py
+   最后一项必须真的跑了，不能是跳过；它可以在装有 NDK 的那个系统里跑（Windows 也行）。
+5. bash scripts/build.sh <版本号> 打包。
+
+【第 4 步：交付】
+告诉我 ZIP 的路径和 SHA-256、改动清单、没能验证的地方，以及刷入后的真机验收步骤（按 README「真机验收」）和退回方法。没有我明确同意，不要刷入或重启。
+```
+
+### 场景一：同一机型系统更新
+
+1. **先看是不是真的要改**。更新后重启，状态仍是“88.2k直通已生效”就说明两个库没变，什么都不用做。
+2. **拿到原厂库**。系统更新后模块认不出新库，不会替换，直接拉就是原厂的：
+
+   ```sh
+   adb pull /system_ext/lib64/libaudiopolicyextimpl.so
+   adb pull /system/lib64/libaudiopolicymanagerdefault.so
+   ```
+
+   模块还在生效时拉到的是改过的库。用 `sha256sum` 对一下 `common/direct.sh`：等于 `DIRECT_EXT_OUT`、`DIRECT_APM_OUT` 或 `DIRECT_APM_V156` 的都不是原厂文件，要先关掉直通功能并重启。
+3. **反汇编**，按下表逐个找到新地址：
+
+   ```sh
+   llvm-objdump -d -C libaudiopolicymanagerdefault.so > apm.dis
+   llvm-objdump -d -C libaudiopolicyextimpl.so > ext.dis
+   llvm-readelf -lSW libaudiopolicymanagerdefault.so
+   ```
+
+4. **改文件**，见[要改的文件](#要改的文件)，然后跑测试、打包、[真机验收](#真机验收)。
+
+#### 补丁点
+
+地址是 PJZ110 17.0.2.300 的。除第一行在 `libaudiopolicyextimpl.so`，其余都在 `libaudiopolicymanagerdefault.so`。每一处改成什么、为什么改，见上面的[改了什么](#改了什么)。
+
+| 地址 | 函数 | 怎么找 |
+|---|---|---|
+| `0x4c9a4` | `handlePcmDirectOutputEffects` | `ldr w8,[x6]; lsr w8,w8,#8; cmp w8,#0x176; b.hi` 里的 `cmp` |
+| `0x4f308` `0x4f310` | `openDirectOutput` | `tbnz w4,#0xf` 之后的 `ldr w8,[x22]; lsr w8,w8,#8; cmp w8,#0x177; b.hs`，分别是 `ldr` 和 `cmp` |
+| `0x4f2b0` | `openDirectOutput` | 打印 `can't open new direct pcm output for session` 之前的 `cmp w24,#0x1; b.ne`，跳转目标是 AOSP 的让位循环 |
+| `0x4f538` | `openDirectOutput` | 让位循环里打印 `closeOutput %d to prioritize` 的那段日志的开头。同时记下日志后面关闭输出口的地址（`0x4f590`）和循环里跳过这一路的地址（`0x4f444`） |
+| `0x815c4` | `getOutputForDevices` | 调用系统扩展 `forceOutputForMusicEffects` 的 `blr x8`，`x6` 是音频格式 |
+| `0x4b048` | `getOutputForAttrInt` | 调用 `getOutputForDevices` 的 `blr x9`，参数依次是设备集合、会话号、attributes、config、flags |
+| `0xb553c` | `checkAndSetVolume` | 把 dB 交给 `outputDesc->setVolume`（虚表 `+0x60`）之前的 `fmov s0,s8` |
+| `0xd7380` | 代码段末尾 | `.plt` 之后到页尾的空白，要全是 0 并放得下新增代码（现在 1040 字节） |
+| `0xd0` | 程序头 | 可执行段的 `FileSiz` / `MemSiz`，延到页尾 |
+
+新增代码还依赖下面这些，地址变了要一起改，**没变也要逐个核对**：
+
+| 内容 | 当前值 | 怎么核对 |
+|---|---|---|
+| `property_get_int32`、`AudioOutputDescriptor::isActive` 的 PLT | `0xd60d8`、`0xd5d78` | 反汇编里的 `@plt` 名字 |
+| `AudioPolicyManager::getPhoneState` | `0x7d2f8` | `llvm-nm -D -C` |
+| 会话表和标记 | `0xdb200` 起，`.bss` 那一页的末尾 | 在 `.bss` 实际大小之后、同一个可写页之内，没有代码引用 |
+| `0x4b048` 处的 uid | `[sp,#0x5c]` | 函数开头保存参数的 `stp w3,w6,[sp,#0x58]`，`w6` 是 uid |
+| `0x4f538` 处的输出描述、新请求的会话号 | `x23`、`[sp,#0x44]` | 原来的日志就把 `[sp,#0x44]` 当会话号打印 |
+| 输出描述里的会话号、输出标志 | `+0x1ec`、`+0x178`（指针） | 复用直通口时和 `[sp,#0x44]` 比较的字段；`releaseOutput` 判断 DIRECT 的地方 |
+| 设备集合的首个设备、数量，设备类型 | `+0x28`、`+0x38`，`+0x1c` | 读设备集合的其他函数 |
+| `0xb553c` 处的 dB、输出描述、设备集合 | `s8`、`x21`、`x28` | 往前找赋值 |
+
+#### 要改的文件
+
+| 文件 | 改什么 |
+|---|---|
+| `tools/direct.S` | 开头的 `.equ` 地址，以及上表里的寄存器、栈位置和结构体偏移 |
+| `tools/build_direct.py` | `CAVE`、`HOOK`、`ROUTE`、`EFFECTS`、`OPEN`、`TAKEOVER`；`patches()` 里的原始字节、`0x4f444` / `0x4f590` 两个跳转目标、可执行段大小；`COMMENTS` 里的地址 |
+| `common/direct.sh` | 先手工改 `direct_patch_ext` 和 `direct_patch_apm` 前两处的十进制偏移（代码段的文件偏移等于地址），再用 `build_direct.py --write` 写入其余部分；最后更新 `DIRECT_EXT_STOCK` / `OUT`、`DIRECT_APM_STOCK` / `OUT`。脚本只打印 APM 的新校验值，EXT 的要把改一处后的文件自己算 SHA-256；两个都由 `test_direct.py` 对着原厂库复核 |
+| `tests/test_direct.py`、`tests/test_direct_code.py` | 同样的地址和原始字节 |
+| `webroot/index.html`、`README.md` | 写明适配的系统版本 |
+
+- `DIRECT_APM_V156` 是杜比模块 1.5.6 在 17.0.2.300 上的产物，只对那个系统有意义，`test_direct.py` 里对应的那条核对也是。适配别的系统时不要套用。
+- 目前只能登记一个系统版本，直接改就不再支持旧版本。要两个都支持，得把校验值、偏移和新增代码按版本成对登记，开机时按原厂校验值选。
+
+### 场景二：其他一加 / ColorOS 机型
+
+在场景一的基础上，还要看：
+
+1. **元模块**。交付和退回都依赖 NoMount 的 `nm rule add / del / list`，没有别的后端。
+2. **有没有直通口**。`dumpsys media.audio_policy` 里要有 `direct_pcm_out`。没有就只用音效名单。
+3. **门槛是不是同一套**。两道 96 kHz 的检查是 OPLUS 加的，别的系统可能没有，或者写法不同。找不到时，不要照搬其中一部分。
+4. **音量补偿曲线**。自动补偿是按 PJZ110 的扬声器实测定的（见[扬声器直通的音量](#扬声器直通的音量)），换机型不一定合适：`tools/direct.S` 里 −11 dB、斜率和 +4 dB 三个常数要重新测，或者把默认的 `DIRECT_VOLUME` 改成 `off`。
+5. **扬声器硬件采样率**。PJZ110 固定 48 kHz，别的机型可能不同，页面和说明里的话要跟着改。
+6. **音效名单**。`common/policy.sh` 里是四个策略文件的路径，`common/policy_xml.awk` 负责检查结构和复制条目。结构不认识时会明确报错，不会写出坏文件；先看 `.policy_state/errors`。
+
+### 真机验收
+
+刷入前先确认你能进恢复模式，或有别的办法停用模块。
+
+1. 重启后看模块状态，应是“策略已就绪；88.2k直通已生效”。再看日志里有 `boot confirmed`，表示开机后 audioserver 一直稳定。
+2. 核对 audioserver 加载的确实是改过的库：
+
+   ```sh
+   su -c 'sha256sum /proc/$(pidof audioserver)/root/system/lib64/libaudiopolicymanagerdefault.so'
+   ```
+
+3. 放 88.2k 和 96k 的歌来回切，页面显示直通，声音正常；音量键每一档都听得出变化；44.1k 照旧走混音。
+4. 放歌时来通知、响闹钟、打电话，声音都正常，挂断后音乐能继续。
+5. 插耳机、连蓝牙，走法和没装模块时一样。
+6. 用一会儿后看 `pidof audioserver` 有没有变，变了说明它重启过，先停用再查。
+
+**退回**：在 KernelSU 里停用本模块并重启，规则只在内存里，系统文件没有动过。
 
 ## 日志与检查
 
@@ -255,6 +418,8 @@ bash scripts/build.sh 4.0.0
 │   ├── nomount.sh             # NoMount 接口、源保护和交付
 │   ├── direct.sh              # 88.2 kHz 直通和直通音量
 │   ├── apps.sh                # 每个播放器的走法和音量
+│   ├── atlas.sh               # Atlas 文件视图只读核验
+│   ├── watch_atlas.sh         # 开机时等待并观察 Atlas
 │   ├── webui.sh               # 设置页面的后台
 │   ├── policy_xml.awk         # XML 结构/版本检查与模板克隆
 │   ├── patch_multimedia.sh    # Multimedia 入口
@@ -268,7 +433,7 @@ bash scripts/build.sh 4.0.0
 ├── tools/update_json.py       # 在线更新用的 update.json
 ├── webroot/                   # KernelSU 设置页面
 ├── apps.conf                  # 每个播放器的走法和音量
-├── config.conf                # 88.2 kHz 直通开关和直通音量
+├── config.conf                # 模板、直通开关、通用音量、实验室功能
 ├── customize.sh               # 安装/升级及包名保留
 ├── post-fs-data.sh            # 只清理旧交付文件并记录本次启动
 ├── post-mount.sh              # NoMount 初始化后准备并交付策略
@@ -355,79 +520,109 @@ bash scripts/build.sh 4.0.0
 
 ## English
 
-ColorOS Audio Policy Patcher Enhancer (module name “ColorOS 音乐增强”, formerly “Salt Music音频增强”) is a systemless music module requiring the NoMount metamodule. It does two independent things: gives the music apps you choose the system's own music effect policies, and lets players that request direct output go direct from 88.2 kHz (currently one PJZ110 build only, see [88.2 kHz direct output](#882-khz-direct-output)).
+A music module for ColorOS (named “ColorOS 音乐增强”, formerly “Salt Music音频增强”) that leaves system files untouched and is set up from its page in KernelSU. It does two independent things:
 
-The policy part clones existing OEM entries for configured apps, independently patches system and online Multimedia/MetaAudio XML, preserves versions and original policies, and leaves ROM arbitration unchanged. Inputs are checked at boot; there is no background hot reload.
+- **Direct output**: lets players bypass the system mixer from 88.2 kHz, including players such as Tidal that never ask for it. **Currently OnePlus 13 (PJZ110) on ColorOS 17.0.2.300 only**; skipped elsewhere.
+- **App list for system effects**: gives the music apps you choose the system's own music effect policies, copied from QQ Music, the built-in Music app or NetEase Cloud Music.
 
 ## Features
 
-- Verifies Atlas file views read-only during a bounded startup window; never enters or mounts its namespace
-- Patches system Multimedia and MetaAudio policies and any existing online policies, using each actual target's own source XML
-- Preserves every source's version and all original policies, adding cloned entries without replacing other files with one shared source
-- Copies the entries of one of three apps: QQ Music `com.tencent.qqmusic` (default), the built-in Music app `com.heytap.music` or NetEase Cloud Music `com.netease.cloudmusic`; a policy without the chosen app falls back to the built-in Music app, QQ Music and NetEase, in that order
-- Configures multiple applications through `packages.txt`, preserving the existing list during upgrades and same-version reinstalls
-- Shares package parsing, XML structure/version checks and template cloning; validates the cache against source, configuration, engine and output hashes
-- Prepares all targets before registering NoMount rules, without delivering stale output after failure
-- Publishes system policy files in the standard module tree and registers online `/data` files explicitly through NoMount; creates no real policy mounts
-- Direct output from 88.2 kHz, kept when one player changes sample rate between tracks; can be switched off in `config.conf` and is skipped on unsupported builds without affecting the policies
-- Direct output on the speaker for chosen players, even if they never request it
-- Automatic volume compensation for direct output on the speaker, adjustable in common or per player
-- Settings page inside KernelSU, with a switch for 24-bit output in Tidal
-- Carries `updateJson`, so KernelSU offers new versions
+**Direct output** (直通 page)
 
-## Compatibility and validation scope
+- Tracks from 88.2 kHz are no longer resampled to 48 kHz by the mixer on the speaker; the stock limit is 96 kHz
+- Each player is set to 默认 (stock) or 直通 (direct) on its own; other apps are not affected
+- Direct output is not raised by Dolby or the phone's effects, so its volume is compensated automatically, adjustable in common or per player
+- Direct output continues when the sample rate changes between tracks; a paused player gives it up
+- A switch for 24-bit output in Tidal
+- Experimental, off by default: 44.1/48 kHz direct as well for chosen players
 
-- Retains the original target of ColorOS 15 or newer, subject to the device's OEM policy structure
-- Version 3.2.1 passed cold-start checks on a specific PJZ110 running ColorOS 17 / Android 17; Salt playback logs show MetaAudio spatial processing (`IsSpat(Y)`), active Spatializer and Relative World head tracking. This does not establish compatibility on every ColorOS 15–17 device.
-- Requires an enabled NoMount metamodule and a successful `/data/adb/modules/nomount/bin/nm version` check. KernelSU + NoMount is the verified configuration; APatch + NoMount is not fully verified, and traditional Magisk mounting is no longer supported.
-- The 88.2 kHz part only accepts the two audio policy libraries of PJZ110 ColorOS 17.0.2.300 (checked by SHA-256). Elsewhere only the policy part is active.
+**App list** (音效 page)
 
-Policy layouts can vary between devices and ColorOS releases. Keep a working recovery path before installation. Missing sources, damaged XML, failed structure/version checks and missing usable templates are reported as failures. MetaAudio does not invent default entries when a template is unavailable.
+- Pick apps from a list instead of typing package names; three templates to copy from
+- System and online policies are patched separately, keeping their versions and every original entry
+- System updates, online policy updates and list changes are picked up at the next boot
 
-Manager status confirms NoMount rule, file-view and package-configuration checks; PJZ110 playback behavior was also verified in runtime logs above. Actual effects depend on the ROM, application and audio device.
+**General**
+
+- Delivered through NoMount only: no mounts, no changed system files, stock behaviour after disabling and rebooting
+- The direct part switches itself off after two unfinished boots
+- Online updates in KernelSU
+
+## Compatibility
+
+| Part | Supported |
+|---|---|
+| App list | ColorOS 15 or newer, subject to the device's policy layout; tested on PJZ110 with ColorOS 17 |
+| Direct output | PJZ110 with ColorOS 17.0.2.300 only; two audio policy libraries are checked by SHA-256 at boot and the part is skipped if they differ. For others see [Porting](#porting-to-other-builds-and-models) |
+
+- Requires the NoMount metamodule, enabled and rebooted. Tested with KernelSU + NoMount; APatch + NoMount is not fully verified and traditional Magisk mounting is no longer supported.
+- Keep a working recovery path. Missing sources, damaged XML, failed checks and missing templates are reported as failures; no entries are invented.
+- `策略已就绪` (policy ready) means the rule, file and list checks passed. Actual effects depend on the ROM, app and audio device.
 
 ## Download and install
 
-1. Download a published ZIP from [Releases](https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/releases), or use a local build.
-2. Enable NoMount and reboot first, then install through KernelSU (or APatch, pending acceptance).
-3. Reboot and review the current boot log and check results.
+1. Enable the NoMount metamodule and reboot.
+2. Download the ZIP from [Releases](https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/releases) and install it in KernelSU.
+3. Reboot. The status in the module description shows the result of both parts.
+4. Open the module in KernelSU to set it up.
+
+**With the [Dolby module](https://github.com/Andrea-lyz/dolby-pjz110-fix)**: 88.2 kHz direct output used to be part of its version 1.5.6 and moves here with 1.6.0. Install this module first, then update the Dolby module and reboot once; the switch is taken over. This module also works without the Dolby one.
 
 ### Upgrading from Salt Music音频增强 (3.2.1 and older)
 
 Version 4.0.0 changes the module ID from `SaltMusicEnhance` to `coloros_music_enhance`, so managers treat it as another module. Just install it; do not uninstall the old one first. The installer takes over `packages.txt` and the original policy copies and, once it has succeeded, marks the old module for removal at the next reboot. A failed installation leaves the old module as it was. Versions up to 3.2.1 have no online update, so this one must be installed by hand.
 
-Complete bilingual release notes are in [CHANGELOG.md](CHANGELOG.md).
+Installation leaves the module in use untouched; everything applies after a reboot. Upgrades and reinstalls keep all settings. Release notes are in [CHANGELOG.md](CHANGELOG.md).
 
-A fresh installation defaults to Salt Music:
+## Usage
 
-```text
-com.salt.music
-```
+### Direct output
 
-Installation leaves the currently installed module untouched. Existing mounts or NoMount rules defer generation until reboot, so redirected bytes cannot become clean originals. Reboot is required to remove legacy mounts; a script hotfix cannot complete this migration.
+1. On the 直通 page choose 添加 (add) and pick a player. New players start as 直通.
+2. Skip to another track. Some players need two skips, and Tidal keeps its output while songs of the same format follow each other.
+3. The top of the page shows whether the current track is direct or mixed, with its sample rate and volume.
 
-## Configure package names
+| Option | Effect |
+|---|---|
+| 走法: 默认 | Stock behaviour. Players that request direct output themselves (Direct PCM in Salt Player) still get it, from 88.2 kHz |
+| 走法: 直通 | Stereo tracks from 88.2 kHz go straight to the speaker |
+| 直通时的音量补偿 | Follow the common setting, an own offset of −12 to 12 dB, or none; audible at once |
+| 24 位输出 | On Tidal's card only. Tidal cuts 24-bit tracks to 16 bits by default; this switches on its own float output. Changing it stops Tidal |
 
-After installation, edit:
+- Direct output bypasses Dolby and the phone's effects by design. Leave players at 默认 if you want Dolby.
+- Dolby, multichannel, offload, games and notifications always take the stock path; headphones, Bluetooth and USB are never rerouted.
+- There is only one direct output. A paused player gives it up to the one that wants to play; one that is audible keeps it and the other is mixed.
+- App clones share the setting of the original.
 
-```text
-/data/adb/modules/coloros_music_enhance/packages.txt
-```
+### Experimental: 44.1/48 kHz direct
 
-Use one complete Android package name per line, rather than application display names or comma-separated lists. Blank lines and full-line comments beginning with `#` are ignored:
+Switch it on on the 关于 page (off by default); player cards then offer 88.2 kHz 起 (from 88.2 kHz) or 所有采样率 (every rate).
 
-```text
-# Reboot after saving
-com.salt.music
-com.netease.cloudmusic
-com.kugou.android
-```
+- With 所有采样率, all stereo tracks of that player lose Dolby and the phone's effects on the speaker and may sound quieter.
+- The speaker hardware runs at 48 kHz, so 44.1 kHz is still converted once, by the audio chip instead of the mixer.
+- Only the chosen players are let through. The system thresholds stay as they are, so calls, notifications, other apps, headphones and Bluetooth are unchanged. Nothing is rerouted while the phone rings or is in a call; if you skipped tracks during a call, skip once more afterwards to get direct output back.
 
-The parser accepts a UTF-8 BOM and CRLF line endings, trims surrounding whitespace and deduplicates repeated packages. Names must contain at least two dot-separated segments; each segment starts with an English letter or underscore and otherwise contains only English letters, digits or underscores. Only full-line comments are supported; do not append comments to package names. Invalid lines fail explicitly instead of being silently skipped. A missing file, or a list with no entries and no invalid lines, falls back to `com.salt.music`, so clearing the list does not disable patching.
+### App list and templates
 
-Normally there is no need to edit this file: open the module in KernelSU and choose the apps and the template on the 音效 page, then reboot. The template is `POLICY_TEMPLATE` in `config.conf` (`qqmusic`, `heytap` or `netease`), applies to every listed app and survives upgrades. If the sleep timer stops working or tracks end early with QQ Music ([#1](https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/issues/1)), try the built-in Music app. NetEase is also on the system's forced-mixing list, which may affect direct output.
+Choose the apps and the template on the 音效 page, then reboot.
 
-Both policy types read and check the list through the same parser. Save and reboot: configuration changes participate in cache validation and patch regeneration at the next boot, with no background hot reload. Upgrades and same-version reinstalls preserve the existing `packages.txt` instead of replacing custom entries with the default list.
+| Template | Notes |
+|---|---|
+| QQ音乐, QQ Music (default) | Fade parameter 7 |
+| 音乐, built-in Music app | Fade parameter 5. Try it if the sleep timer fails or tracks end early with QQ Music ([#1](https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/issues/1)) |
+| 网易云音乐, NetEase Cloud Music | Fade parameter 7; also on the system's forced-mixing list, which may affect direct output |
+
+The template applies to every listed app. A policy without it falls back to the built-in Music app, QQ Music and NetEase, in that order. Entries naming a process of the template app are not copied.
+
+### Editing by hand
+
+Normally not needed. The files are in `/data/adb/modules/coloros_music_enhance/`, survive upgrades and apply after a reboot.
+
+| File | Content |
+|---|---|
+| `packages.txt` | App list, one package name per line; lines starting with `#` are comments. Invalid lines are reported; an empty list means the default `com.salt.music` |
+| `apps.conf` | Direct output, one `package route volume` per line, for example `com.aspiro.tidal direct 4`. Route `default` / `direct` / `all` (every rate, needs the experimental switch); volume `global` / `-12` to `12` / `off` |
+| `config.conf` | `POLICY_TEMPLATE`, `DIRECT_88K` (main switch), `DIRECT_VOLUME` (common volume), `LAB_DIRECT_ALL` (experimental switch) |
 
 ## How it works
 
@@ -450,14 +645,11 @@ OTA, cloud and package changes are checked at the next boot. Diagnostics verify 
 
 ## 88.2 kHz direct output
 
-When a player requests direct output (for example Direct PCM in Salt Player), the stock system only grants it from 96 kHz; 88.2 kHz is resampled to 48 kHz by the mixer. This part lowers the threshold to 88.2 kHz.
+The stock system only grants direct output from 96 kHz; 88.2 kHz is resampled to 48 kHz by the mixer. This part lowers the threshold to 88.2 kHz and can request direct output on behalf of chosen players. See [Usage](#usage) for the settings.
 
-- On by default. Set `DIRECT_88K=0` in `config.conf` and reboot to turn it off; upgrades keep the setting.
-- 44.1 / 48 kHz still use the mixer, and players that request neither direct output nor offload are unaffected unless you choose direct output for them below.
-- Direct output bypasses Dolby and the phone's own effects, exactly like the stock 96 kHz path.
-- It used to live in the [Dolby module](https://github.com/Andrea-lyz/dolby-pjz110-fix) 1.5.6. While that version is installed it keeps providing the same files; this module recognises them, adds nothing, the switch in the Dolby module applies, and there is no volume compensation. The first installation takes over that switch.
-
-**Settings page and players.** Open the module in the KernelSU manager. Each player can be set to 直通 (direct) or 默认 (stock behaviour); direct sends its stereo PCM from 88.2 kHz up straight to the speaker, once you skip to another track (some players need two skips, and Tidal keeps its output while songs of the same format follow each other), even if the player never asks for it. Its volume can follow the common setting, have its own offset of −12 to 12 dB, or not be compensated, and is audible at once. The page also shows how the current track is played, and Tidal's card has a switch for its own float output, which is off by default and makes Tidal cut 24-bit tracks to 16 bits; changing it stops Tidal. There is only one direct output: a paused player gives it up to the one that wants to play, one that is audible keeps it. An experimental switch on the 关于 page (off by default) lets chosen players send 44.1/48 kHz direct as well; those songs lose Dolby and the phone's effects, and the speaker hardware still runs at 48 kHz. The system's own thresholds stay as they are, so calls, other apps and other devices are unaffected, and nothing is rerouted while the phone rings or is in a call. Dolby, multichannel, otherwise 44.1/48 kHz, offload, games, headphones, Bluetooth and USB are never rerouted. If no direct output is free, the original request is repeated and the result is the stock one. The settings are stored in `apps.conf` as `package route volume`, for example `com.aspiro.tidal direct 4`; upgrades keep them, and manual edits apply after a reboot.
+- The main switch is `DIRECT_88K` in `config.conf`, also on the settings page; it applies after a reboot.
+- If direct output is not available, the original request is repeated and the result is the stock one.
+- While Dolby module 1.5.6 is installed it keeps providing direct output; this module recognises it and adds nothing. The switch in the Dolby module applies, without volume compensation or settings per player.
 
 **Volume on the speaker.** The mixer path runs through Dolby and the phone's own effects, which raise quiet passages and hold back loud ones. Direct output does neither, so it usually sounds quieter. Measured with the phone's microphone, the median difference is about 4 dB at volume steps 45 and 74 (of 160), 1 dB at 100 and −2 dB at 120, but it varies from −6 to +11 dB with the content, so compensation can only bring most songs close. It adds 4 dB up to step 74, less above that and nothing from step 120. `DIRECT_VOLUME` in `config.conf`: `0` automatic (default), a whole number from `-12` to `12` for an extra offset in dB, `off` for none; changes on the settings page apply at once, manual edits after a reboot. It only affects direct output that plays solely through the speaker and never exceeds full volume.
 
@@ -465,7 +657,142 @@ When a player requests direct output (for example Direct PCM in Salt Player), th
 
 It backs out on its own: two consecutive unfinished boots disable it until the module is reinstalled or the switch is turned off for one boot; an audioserver that keeps restarting gets the stock files back immediately; rules from other modules on these files are left alone and reported as a conflict.
 
-After a system update that changes either library the status reads `不支持此系统版本` (unsupported build) and the stock 96 kHz threshold applies.
+After a system update that changes either library the status reads `不支持此系统版本` (unsupported build) and the stock 96 kHz threshold applies. See [Porting](#porting-to-other-builds-and-models).
+
+## Porting to other builds and models
+
+| Part | On another build or model |
+|---|---|
+| App list | Usually nothing to change: the phone's own policy files are patched at boot. Only other paths or layouts need work |
+| Direct output | Accepts two known system libraries only. With others it is skipped, the status reads `88.2k直通不支持此系统版本` and the stock 96 kHz limit applies; nothing breaks. To use it, the patch sites have to be located again |
+
+### Quick way: let an AI assistant do it, reading the phone only (recommended)
+
+1. Clone this repository and install `adb`, Python 3 (`pip install unicorn`) and Android NDK 29. The tests need Linux or WSL.
+2. Connect the phone with USB debugging, root and the NoMount metamodule enabled.
+3. Open the repository in an AI coding assistant that can run commands and send it this whole prompt. It starts read-only and changes nothing on the phone without your approval.
+
+```text
+Port the module in this repository (ColorOS 音乐增强) to the phone I have connected through ADB.
+
+[Safety rules]
+1. While collecting and analysing, the phone is strictly read-only: only read-only `adb shell` queries and `adb pull` of system files. Do not write to the phone, change properties, add or delete NoMount rules, write process memory, install modules, or restart the phone or audioserver.
+2. Never guess an offset. Prove every patch site with the surrounding instructions and the function it is in. If one site cannot be proven, leave direct output unsupported, port only what is certain, and tell me so.
+3. Keep the protection in common/direct.sh: SHA-256 checks before and after patching, both libraries or neither, disabling after two unfinished boots, and withdrawing the rules when audioserver keeps restarting. A crashing audioserver leaves the phone without sound; do not relax these checks to make something pass.
+4. Stock libraries and disassemblies must not be committed or uploaded anywhere. Keep them outside the repository or in the ignored directory 问题排查/.
+5. Give me a diagnosis and wait for my approval before changing code.
+
+[Step 1: collect, read-only]
+1. Build: ro.product.model, ro.product.device, ro.build.version.sdk, ro.build.display.id, ro.build.fingerprint.
+2. Environment: root solution (KernelSU / APatch / Magisk); /data/adb/modules/nomount/bin/nm version; rules in nm rule list that concern audiopolicy, Multimedia_Daemon or Meta_Audio_Policy; whether this module and dolby_pjz110_fix are installed, and their versions.
+3. SHA-256 of the two libraries for direct output, compared with DIRECT_EXT_STOCK / OUT and DIRECT_APM_STOCK / OUT / V156 in common/direct.sh:
+   - /system_ext/lib64/libaudiopolicyextimpl.so
+   - /system/lib64/libaudiopolicymanagerdefault.so
+   While this module or Dolby module 1.5.6 is active these paths return patched files, not the stock ones. If a hash equals OUT or V156, or nm rule list contains either path, stop and ask me to turn direct output off and reboot before you pull them.
+4. Whether the phone has a direct output: look for "direct_pcm_out" in dumpsys media.audio_policy, with its rates and formats. Without it the direct part does not apply.
+5. Policy files for the app list: whether they exist, their versions, and whether they have entries for com.tencent.qqmusic / com.heytap.music / com.netease.cloudmusic:
+   - /system_ext/etc/Multimedia_Daemon_List.xml, /system_ext/etc/Meta_Audio_Policy.xml
+   - /data/oplus/multimedia/Multimedia_Daemon_Online_List.xml, /data/oplus/multimedia/Meta_Audio_Policy_Online.xml
+6. If this module is installed: enhance.log, .policy_state/errors and .policy_state/direct.
+
+[Step 2: diagnosis, wait for my approval]
+1. Which scenario of the README section "Porting to other builds and models" applies.
+2. App list: whether it works as it is; if not, which path, template or XML layout differs.
+3. Direct output: disassemble both stock libraries with llvm-objdump -d -C from the NDK and locate every row of the README table "Patch sites". List old address, new address, function, three instructions before and after, and whether it is certain. Check the registers, stack slots, structure offsets and free space listed there too.
+4. Which changes are risky and which cannot be verified on the computer.
+
+[Step 3: after my approval, change and test offline on a new branch]
+1. Create the branch port/<model>-<build> and go through "Files to change" in the README. Do not change any other behaviour.
+2. Update the addresses in tools/direct.S and tools/build_direct.py first, then run
+   python3 tools/build_direct.py --write <directory with the stock libraries> <output file>
+   It checks the original bytes of each site and prints the new hash. If the bytes differ, find out why; do not remove the check.
+3. Disassemble the output file. Confirm that every branch lands on the intended entry, every bl on the intended function, and that the added code lies inside the executable segment and covers nothing else.
+4. On Linux or WSL run these and report the results:
+   python3 tests/test_policy.py
+   python3 tests/test_nomount.py
+   python3 tests/test_atlas.py
+   python3 tests/test_atlas_watch.py
+   DIRECT_STOCK_DIR=<directory> python3 tests/test_direct.py
+   DIRECT_STOCK_DIR=<directory> NDK_BIN=<NDK bin directory> python3 tests/test_direct_code.py
+   The last one must really run, not be skipped; it can run wherever the NDK is, Windows included.
+5. Package with bash scripts/build.sh <version>.
+
+[Step 4: hand over]
+Give me the path and SHA-256 of the ZIP, the list of changes, what could not be verified, the checks to do on the phone ("Checks on the phone" in the README) and how to go back. Do not install or reboot without my explicit approval.
+```
+
+### After a system update on the same model
+
+1. **Check whether anything is needed.** If the status still reads `88.2k直通已生效` after the update and a reboot, the libraries did not change.
+2. **Get the stock libraries** with `adb pull` from the two paths above. An unsupported build is not patched, so the files are stock. If a hash equals `DIRECT_EXT_OUT`, `DIRECT_APM_OUT` or `DIRECT_APM_V156`, the file is a patched one: turn direct output off, reboot and pull again.
+3. **Disassemble** with `llvm-objdump -d -C`, read the segments with `llvm-readelf -lSW`, and find the new addresses.
+4. **Change the files**, run the tests, package, and do the checks on the phone.
+
+#### Patch sites
+
+Addresses are those of PJZ110 17.0.2.300. The first row is in `libaudiopolicyextimpl.so`, the others in `libaudiopolicymanagerdefault.so`. New values and reasons are in the Chinese table [改了什么](#改了什么).
+
+| Address | Function | How to find it |
+|---|---|---|
+| `0x4c9a4` | `handlePcmDirectOutputEffects` | The `cmp` in `ldr w8,[x6]; lsr w8,w8,#8; cmp w8,#0x176; b.hi` |
+| `0x4f308` `0x4f310` | `openDirectOutput` | The `ldr` and the `cmp` in `ldr w8,[x22]; lsr w8,w8,#8; cmp w8,#0x177; b.hs`, after `tbnz w4,#0xf` |
+| `0x4f2b0` | `openDirectOutput` | `cmp w24,#0x1; b.ne` before the log `can't open new direct pcm output for session`; it branches to the AOSP loop that closes another output |
+| `0x4f538` | `openDirectOutput` | Start of the log `closeOutput %d to prioritize` in that loop. Also note where the output is closed after the log (`0x4f590`) and where the loop skips it (`0x4f444`) |
+| `0x815c4` | `getOutputForDevices` | `blr x8` that calls `forceOutputForMusicEffects` of the system extension; `x6` is the audio config |
+| `0x4b048` | `getOutputForAttrInt` | `blr x9` that calls `getOutputForDevices` with devices, session, attributes, config, flags |
+| `0xb553c` | `checkAndSetVolume` | `fmov s0,s8` before `outputDesc->setVolume` (vtable `+0x60`) |
+| `0xd7380` | End of the code segment | Free space after `.plt` up to the end of the page; must be all zero and hold the added code (1040 bytes now) |
+| `0xd0` | Program header | `FileSiz` / `MemSiz` of the executable segment, extended to the end of its page |
+
+The added code also relies on these. Check each of them even if the addresses above did not move:
+
+| What | Now | How to check |
+|---|---|---|
+| PLT of `property_get_int32`, `AudioOutputDescriptor::isActive` | `0xd60d8`, `0xd5d78` | `@plt` names in the disassembly |
+| `AudioPolicyManager::getPhoneState` | `0x7d2f8` | `llvm-nm -D -C` |
+| Session table and flag | From `0xdb200`, end of the `.bss` page | Beyond the real size of `.bss`, in the same writable page, not referenced by any code |
+| uid at `0x4b048` | `[sp,#0x5c]` | `stp w3,w6,[sp,#0x58]` at the start of the function; `w6` is the uid |
+| Descriptor and requesting session at `0x4f538` | `x23`, `[sp,#0x44]` | The original log prints `[sp,#0x44]` as the session |
+| Session and flags in the output descriptor | `+0x1ec`, `+0x178` (pointer) | The field compared with `[sp,#0x44]` when a direct output is reused; how `releaseOutput` tests DIRECT |
+| First device and count of a device set, device type | `+0x28`, `+0x38`, `+0x1c` | Other functions that read a device set |
+| dB, descriptor and device set at `0xb553c` | `s8`, `x21`, `x28` | Their assignments further up |
+
+#### Files to change
+
+| File | What |
+|---|---|
+| `tools/direct.S` | The `.equ` addresses, and the registers, stack slots and structure offsets above |
+| `tools/build_direct.py` | `CAVE`, `HOOK`, `ROUTE`, `EFFECTS`, `OPEN`, `TAKEOVER`; in `patches()` the original bytes, the branch targets `0x4f444` / `0x4f590` and the segment size; the addresses in `COMMENTS` |
+| `common/direct.sh` | By hand, the decimal offsets in `direct_patch_ext` and of the first two writes in `direct_patch_apm` (file offsets equal addresses in the code segment); the rest with `build_direct.py --write`; finally `DIRECT_EXT_STOCK` / `OUT` and `DIRECT_APM_STOCK` / `OUT`. The tool prints the APM hash only; hash the EXT copy with its one change yourself. `test_direct.py` checks both against the stock libraries |
+| `tests/test_direct.py`, `tests/test_direct_code.py` | The same addresses and original bytes |
+| `webroot/index.html`, `README.md` | The supported build |
+
+- `DIRECT_APM_V156` is what Dolby module 1.5.6 delivers on 17.0.2.300. It and its check in `test_direct.py` mean nothing on other builds.
+- Only one build can be registered now, so replacing the values drops the old one. Supporting both needs hashes, offsets and added code registered per build and chosen by the stock hash at boot.
+
+### Other OnePlus / ColorOS models
+
+In addition to the above:
+
+1. **Metamodule.** Delivery and withdrawal use `nm rule add / del / list` of NoMount; there is no other backend.
+2. **Direct output.** `dumpsys media.audio_policy` must list `direct_pcm_out`; otherwise only the app list is useful.
+3. **The same limits?** The two 96 kHz checks were added by OPLUS. Other systems may lack them or write them differently; do not port only some of the patches.
+4. **Volume compensation** was measured on the PJZ110 speaker. On other models measure the three constants in `tools/direct.S` again (−11 dB, slope, +4 dB) or set the default `DIRECT_VOLUME` to `off`.
+5. **Speaker sample rate.** PJZ110 runs at 48 kHz; adjust the texts if yours differs.
+6. **App list.** The four policy paths are in `common/policy.sh`, structure checks and cloning in `common/policy_xml.awk`. Unknown layouts are reported, never written; look at `.policy_state/errors` first.
+
+### Checks on the phone
+
+Make sure you can reach recovery or disable modules in another way before installing.
+
+1. After the reboot the status should read `策略已就绪；88.2k直通已生效`, and `enhance.log` should contain `boot confirmed`, which means audioserver stayed up.
+2. `su -c 'sha256sum /proc/$(pidof audioserver)/root/system/lib64/libaudiopolicymanagerdefault.so'` must equal `DIRECT_APM_OUT`.
+3. Switch between 88.2 kHz and 96 kHz tracks: shown as direct, sound is fine, every volume step is audible; 44.1 kHz is still mixed.
+4. Notifications, alarms and calls sound normal while music plays, and music continues afterwards.
+5. Headphones and Bluetooth behave as without the module.
+6. If `pidof audioserver` changes after a while, it has restarted: disable the module first, then investigate.
+
+**Going back**: disable the module in KernelSU and reboot. The rules only exist in memory and system files were never changed.
 
 ## Logs and checks
 
@@ -533,6 +860,8 @@ Source tree:
 │   ├── nomount.sh             # NoMount API, source protection and delivery
 │   ├── direct.sh              # Direct output from 88.2 kHz and its volume
 │   ├── apps.sh                # Route and volume per player
+│   ├── atlas.sh               # Read-only check of the Atlas file view
+│   ├── watch_atlas.sh         # Waits for Atlas during startup
 │   ├── webui.sh               # Commands behind the settings page
 │   ├── policy_xml.awk         # XML structure/version checks and template cloning
 │   ├── patch_multimedia.sh    # Multimedia entry point
@@ -546,7 +875,7 @@ Source tree:
 ├── tools/update_json.py       # update.json for online updates
 ├── webroot/                   # KernelSU settings page
 ├── apps.conf                  # Route and volume per player
-├── config.conf                # 88.2 kHz direct switch and direct volume
+├── config.conf                # Template, direct switch, common volume, experimental switch
 ├── customize.sh               # Installation/upgrade and package-list preservation
 ├── post-fs-data.sh            # Clear previous delivery files and mark this boot
 ├── post-mount.sh              # Prepare and deliver after NoMount initialization
