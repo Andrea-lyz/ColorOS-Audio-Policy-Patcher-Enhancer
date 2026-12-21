@@ -34,7 +34,7 @@
       <h2>播放器</h2>
       <button class="text-button" id="add" type="button">添加</button>
     </div>
-    <p class="lead">选“直通”后，这个播放器 88.2 kHz 及以上的双声道歌曲在扬声器上不经过混音、杜比和系统音效。手动切歌后生效；让它自己接着放，可能一直沿用原来的走法。</p>
+    <p class="lead">选“直通”后，这个播放器的双声道歌曲不经过混音、杜比和系统音效：扬声器上 88.2 kHz 起，USB DAC 上 44.1 kHz 起。手动切歌后生效；让它自己接着放，可能一直沿用原来的走法。</p>
     <div id="apps"></div>
   </section>
 
@@ -43,7 +43,7 @@
     <div class="card">
       <div class="block">
         <h3>直通音量</h3>
-        <p class="note">直通没有音效抬音量，听着会偏小，所以按音量档位自动加，最多 4 dB。这里在自动的基础上再调，播放器选“跟随通用”时用它。</p>
+        <p class="note">只用于扬声器。直通没有音效抬音量，听着会偏小，所以按音量档位自动加，最多 4 dB。这里在自动的基础上再调，播放器选“跟随通用”时用它。</p>
         <div id="common-volume"></div>
       </div>
       <label class="row block">
@@ -116,12 +116,12 @@
       <label class="row block">
         <div>
           <h3>44.1 / 48 kHz 也直通</h3>
-          <p class="note">打开后，在“直通”页的播放器卡片里选“所有采样率”。这些歌在扬声器上不再有杜比和系统音效，音量可能偏小。只建议给音乐播放器用。</p>
+          <p class="note">打开后，在“直通”页的播放器卡片里选“所有采样率”。这些歌在扬声器上不再有杜比和系统音效，音量可能偏小。只建议给音乐播放器用。USB DAC 不需要打开它。</p>
         </div>
         <input type="checkbox" role="switch" id="lab">
       </label>
     </div>
-    <p class="lead after">通话、通知、耳机和蓝牙不受影响；响铃和通话时不会替播放器申请直通。</p>
+    <p class="lead after">通话、通知、有线耳机和蓝牙不受影响；响铃和通话时不会替播放器申请直通。</p>
   </section>
 
   <section>

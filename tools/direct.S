@@ -2,8 +2,8 @@
 // (PJZ110 ColorOS 17.0.2.300). common/direct.sh writes the assembled bytes; tools/build_direct.py makes them.
 //
 // Every app can have the property debug.cme.app.<app id> (written by common/apps.sh and the web page):
-//     bit 0       give this app direct output
-//     bit 2       with bit 0: from 44.1 kHz instead of 88.2 kHz
+//     bit 0       give this app direct output: from 88.2 kHz on the speaker, from 44.1 kHz on a USB DAC
+//     bit 2       with bit 0: from 44.1 kHz on the speaker too
 //     bit 1       bits 8-15 hold its own volume offset + 64, used instead of debug.cme.direct_volume
 // Offsets are -12..12 dB; any other value switches the compensation off. Missing means 0.
 
@@ -11,7 +11,7 @@
     .equ    PROPERTY_GET_INT32, 0xd60d8     // PLT entry
     .equ    CLIENTS, 0xdb200                // zeroed and unused end of the .bss page
     .equ    SLOTS, 8
-    .equ    ANY_RATE, CLIENTS + 8 * SLOTS + 4       // 1 while a request of a bit 2 app is on its way
+    .equ    ANY_RATE, CLIENTS + 8 * SLOTS + 4       // 1 while a request below 88.2 kHz is let through
     .equ    IS_ACTIVE, 0xd5d78              // PLT entry: AudioOutputDescriptor::isActive(uint32_t inPastMs)
     .equ    GET_PHONE_STATE, 0x7d2f8        // AudioPolicyManager::getPhoneState()
 
@@ -27,7 +27,7 @@ code:
 //     blr x9               <- replaced by: bl direct_route
 //     getOutputForDevices(x0 this, x1 DeviceVector&, w2 session, x3 audio_attributes_t*, x4 audio_config_t*,
 //                         x5 audio_output_flags_t*, x6 isSpatialized, x7 mixer attributes, [sp] bool)
-// The caller keeps the uid at [sp, #0x5c]. The device is already chosen, so only the speaker is affected.
+// The caller keeps the uid at [sp, #0x5c]. The device is already chosen, so only the speaker and USB are affected.
 // For a listed app the request becomes the one a player makes when it asks for direct output itself.
 // If no direct output can be opened, ask again with the original flags: exactly the untouched behaviour.
 // Below 88.2 kHz the system refuses direct output in two places; see the gates below. A player that asks
@@ -54,8 +54,12 @@ direct_route:
     cmp     w11, #1
     b.ne    0b
     ldr     x11, [x1, #0x28]
-    ldr     w11, [x11, #0x1c]
-    cmp     w11, #2                         // AUDIO_DEVICE_OUT_SPEAKER
+    ldr     w13, [x11, #0x1c]
+    cmp     w13, #2                         // AUDIO_DEVICE_OUT_SPEAKER
+    mov     w12, #0x4000000                 // AUDIO_DEVICE_OUT_USB_HEADSET
+    ccmp    w13, w12, #4, ne
+    mov     w12, #0x4000                    // AUDIO_DEVICE_OUT_USB_DEVICE
+    ccmp    w13, w12, #4, ne
     b.ne    0b
     ldr     w11, [x3, #4]
     cmp     w11, #1                         // AUDIO_USAGE_MEDIA (or unknown)
@@ -81,6 +85,7 @@ direct_route:
     stp     x6, x7, [sp, #0x40]
     stp     x9, x10, [sp, #0x50]
     stp     x11, x12, [sp, #0x60]
+    str     w13, [sp, #0x64]
     mov     w0, w11
     bl      app_setting
     tbz     w0, #0, 4f
@@ -90,6 +95,9 @@ direct_route:
     cmp     w11, w12
     cset    w12, lo
     bic     w11, w12, w0, lsr #2            // a low rate, but the app is not set to every rate
+    ldr     w13, [sp, #0x64]
+    cmp     w13, #2                         // which only matters on the speaker
+    csel    w11, w11, wzr, eq
     tbnz    w11, #0, 4f
     str     w12, [sp, #0x6c]
     ldr     x0, [sp, #0x10]

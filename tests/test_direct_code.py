@@ -21,6 +21,7 @@ DATA, STACK = 0x200000, 0x300000
 CLIENTS, ORIGINAL = 0xDB200, 0x100
 ANY_RATE, PHONE_STATE, IS_ACTIVE = CLIENTS + 68, 0x7D2F8, 0xD5D78
 SPEAKER_ONLY, DIRECT, DEEP = (2,), 1, 8
+USB = ((0x4000000,), (0x4000,))              # headset, device
 # Speaker curve of the supported build: step -> dB
 CURVE = [(1, -70), (10, -52), (20, -45), (30, -39), (40, -34), (50, -30), (60, -27), (70, -24.5), (80, -21.5),
          (90, -18.5), (100, -16.5), (110, -13.5), (120, -11), (130, -8), (140, -6.5), (150, -4), (160, 0)]
@@ -250,7 +251,8 @@ class RouteTest(Emulated):
         for change in (dict(uid=10001), dict(uid=1048), dict(uid=10483 // 10), dict(uid=99999)):
             self.assertEqual(self.route(**change), ([0], 29, DEEP), change)
             self.assertEqual(self.asked, [(f"debug.cme.app.{change['uid']}", 0, 0)])
-        for change in (dict(devices=(4,)), dict(devices=(0x80,)), dict(devices=(0x4000000,)), dict(devices=(2, 0x80)),
+        for change in (dict(devices=(4,)), dict(devices=(8,)), dict(devices=(0x80,)), dict(devices=(0x100,)), dict(devices=(0x400,)),
+                       dict(devices=(0x2000,)), dict(devices=(0x20000000,)), dict(devices=(2, 0x80)), dict(devices=(0x4000000, 2)),
                        dict(usage=2), dict(usage=14), dict(rate=8000), dict(rate=32000), dict(rate=44099),
                        dict(channels=1), dict(channels=0x3F), dict(channels=0x63F),
                        dict(fmt=0x0A000000), dict(fmt=0x24000000), dict(fmt=0xFFFFFFFF)):
@@ -283,12 +285,35 @@ class RouteTest(Emulated):
             self.assertEqual(self.route(flags=DIRECT, rate=rate, free=False)[0], [DIRECT])     # falls back by itself
         self.assertEqual(self.clients(), {2001: 10483})
 
+    def test_usb_dac_takes_every_rate_without_the_experimental_setting(self):
+        type(self).apps = {"debug.cme.app.10483": app(direct=True, gain=4)}
+        for devices in USB:
+            for rate, mark in ((44100, 1), (48000, 1), (88199, 1), (88200, 0), (96000, 0), (384000, 0)):
+                for flags in (0, DEEP):
+                    self.assertEqual(self.route(devices=devices, flags=flags, rate=rate), ([DIRECT], 13, DIRECT))
+                    self.assertEqual(self.marks, [mark], rate)
+                    self.assertEqual(self.route(devices=devices, flags=flags, rate=rate, free=False), ([DIRECT, flags], 29, DEEP))
+                    self.assertEqual(self.marks, [mark, 0], rate)
+                self.assertEqual(self.route(devices=devices, flags=DIRECT, rate=rate), ([DIRECT], 13, DIRECT))
+                self.assertEqual(self.marks, [mark], rate)
+
+    def test_usb_dac_leaves_everything_else_alone(self):
+        type(self).apps = {"debug.cme.app.10483": app(direct=True), "debug.cme.app.10001": app(every=True, gain=3)}
+        for devices in USB:
+            for change in (dict(uid=10001), dict(uid=10002), dict(usage=2), dict(usage=5), dict(usage=14), dict(rate=32000),
+                           dict(channels=1), dict(channels=0x3F), dict(fmt=0x0A000000)):
+                self.assertEqual(self.route(devices=devices, **{"rate": 48000, **change}), ([0], 29, DEEP), change)
+                self.assertEqual(self.marks, [0], change)
+            type(self).phone = 2
+            self.assertEqual(self.route(devices=devices), ([0], 29, DEEP))
+            type(self).phone = 0
+
     def test_every_rate_leaves_everything_else_alone(self):
         type(self).apps = {"debug.cme.app.10483": app(direct=True, every=True), "debug.cme.app.10001": app(every=True)}
         for rate in (44100, 48000):
             for flags in (0, DIRECT):
                 for change in (dict(uid=10001), dict(uid=10002), dict(devices=(1,)), dict(devices=(4,)), dict(devices=(0x80,)),
-                               dict(devices=(0x4000000,)), dict(devices=(2, 0x80)), dict(usage=2), dict(usage=3), dict(usage=4),
+                               dict(devices=(0x4000000, 2)), dict(devices=(2, 0x80)), dict(usage=2), dict(usage=3), dict(usage=4),
                                dict(usage=5), dict(usage=6), dict(usage=12), dict(usage=14), dict(channels=1), dict(channels=0x3F),
                                dict(fmt=0x0A000000)):
                     self.assertEqual(self.route(flags=flags, rate=rate, **change)[0], [flags], (rate, flags, change))

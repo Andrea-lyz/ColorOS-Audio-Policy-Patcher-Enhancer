@@ -70,22 +70,23 @@
 | 选项 | 作用 |
 |---|---|
 | 走法：默认 | 照系统原样。播放器自己申请直通的（如椒盐音乐的 Direct PCM）仍会直通，88.2 kHz 起 |
-| 走法：直通 | 88.2 kHz 及以上的双声道歌曲在扬声器上直通 |
+| 走法：直通 | 双声道歌曲直通：扬声器上 88.2 kHz 起，USB DAC 上 44.1 kHz 起 |
 | 直通时的音量补偿 | 跟随通用、单独加减 −12 ～ 12 dB，或不补偿；松手就能听到 |
 | 24 位输出 | 只在 Tidal 的卡片里。Tidal 默认把 24 位歌曲截成 16 位再播放，打开后完整输出；切换时会关掉 Tidal |
 
 - 直通的声音不经过杜比和系统音效，这是直通本来的样子。想要杜比的播放器选“默认”。
-- 杜比、多声道、硬件解码、游戏和通知声始终照系统原样；耳机、蓝牙和 USB 不会被改成直通。
+- 杜比、多声道、硬件解码、游戏和通知声始终照系统原样；有线耳机和蓝牙不会被改成直通。
+- 接 USB DAC 时，直通按歌曲原来的采样率送出，不加音量补偿，也没有杜比和系统音效。
 - 直通口只有一路。占着它的播放器暂停后，会让给正在播放的那个；还在出声的不会被抢，后来的走混音。
 - 应用分身和本体共用一份设置。
 
 ### 实验室功能：44.1 / 48 kHz 也直通
 
-在“关于”页打开（默认关），播放器卡片里会多出“88.2 kHz 起 / 所有采样率”。
+在“关于”页打开（默认关），播放器卡片里会多出“88.2 kHz 起 / 所有采样率”。只管扬声器，USB DAC 不需要它。
 
 - 选“所有采样率”后，这个播放器的所有双声道歌曲在扬声器上都不再有杜比和系统音效，音量可能偏小。
 - 扬声器硬件固定 48 kHz，44.1 kHz 仍要转换一次，只是改由音频芯片来做。
-- 只替选中的播放器放行，系统的门槛不变，通话、通知、其他应用、耳机和蓝牙照旧。响铃和通话时不替播放器申请直通；通话中切过歌的，挂断后再手动切一次才回到直通。
+- 只替选中的播放器放行，系统的门槛不变，通话、通知、其他应用、有线耳机和蓝牙照旧。响铃和通话时不替播放器申请直通；通话中切过歌的，挂断后再手动切一次才回到直通。
 
 ### 音效名单和模板
 
@@ -603,22 +604,23 @@ Installation leaves the module in use untouched; everything applies after a rebo
 | Option | Effect |
 |---|---|
 | 走法: 默认 | Stock behaviour. Players that request direct output themselves (Direct PCM in Salt Player) still get it, from 88.2 kHz |
-| 走法: 直通 | Stereo tracks from 88.2 kHz go straight to the speaker |
+| 走法: 直通 | Stereo tracks go direct: from 88.2 kHz on the speaker, from 44.1 kHz on a USB DAC |
 | 直通时的音量补偿 | Follow the common setting, an own offset of −12 to 12 dB, or none; audible at once |
 | 24 位输出 | On Tidal's card only. Tidal cuts 24-bit tracks to 16 bits by default; this switches on its own float output. Changing it stops Tidal |
 
 - Direct output bypasses Dolby and the phone's effects by design. Leave players at 默认 if you want Dolby.
-- Dolby, multichannel, offload, games and notifications always take the stock path; headphones, Bluetooth and USB are never rerouted.
+- Dolby, multichannel, offload, games and notifications always take the stock path; wired headphones and Bluetooth are never rerouted.
+- On a USB DAC, direct output keeps the sample rate of the song, without volume compensation, Dolby or the phone's effects.
 - There is only one direct output. A paused player gives it up to the one that wants to play; one that is audible keeps it and the other is mixed.
 - App clones share the setting of the original.
 
 ### Experimental: 44.1/48 kHz direct
 
-Switch it on on the 关于 page (off by default); player cards then offer 88.2 kHz 起 (from 88.2 kHz) or 所有采样率 (every rate).
+Switch it on on the 关于 page (off by default); player cards then offer 88.2 kHz 起 (from 88.2 kHz) or 所有采样率 (every rate). It only concerns the speaker; a USB DAC does not need it.
 
 - With 所有采样率, all stereo tracks of that player lose Dolby and the phone's effects on the speaker and may sound quieter.
 - The speaker hardware runs at 48 kHz, so 44.1 kHz is still converted once, by the audio chip instead of the mixer.
-- Only the chosen players are let through. The system thresholds stay as they are, so calls, notifications, other apps, headphones and Bluetooth are unchanged. Nothing is rerouted while the phone rings or is in a call; if you skipped tracks during a call, skip once more afterwards to get direct output back.
+- Only the chosen players are let through. The system thresholds stay as they are, so calls, notifications, other apps, wired headphones and Bluetooth are unchanged. Nothing is rerouted while the phone rings or is in a call; if you skipped tracks during a call, skip once more afterwards to get direct output back.
 
 ### App list and templates
 
