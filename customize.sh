@@ -29,6 +29,9 @@ on_install() {
       cp "$FINAL_MODPATH/packages.txt" "$MODPATH/packages.txt" || abort "! 无法保留包名配置"
       ui_print "* 已保留包名配置"
     fi
+    if [ -f "$FINAL_MODPATH/apps.conf" ]; then
+      cp "$FINAL_MODPATH/apps.conf" "$MODPATH/apps.conf" || abort "! 无法保留播放器直通设置"
+    fi
     mkdir -p "$MODPATH/.policy_state" || abort "! 无法创建策略状态目录"
     for file in .original_multimedia.xml .original_hash .original_meta_audio_policy.xml .original_meta_audio_hash; do
       if [ -f "$FINAL_MODPATH/$file" ]; then
@@ -56,6 +59,12 @@ on_install() {
       sed -i "s/^DIRECT_VOLUME=.*/DIRECT_VOLUME=$volume/" "$MODPATH/config.conf" || abort "! 无法保留直通音量设置" ;;
   esac
 
+  template=$(sed -n 's/^POLICY_TEMPLATE=\([a-z]*\).*/\1/p' "$INSTALLED/config.conf" 2>/dev/null | tail -n 1)
+  case "$template" in
+    qqmusic|heytap|netease)
+      sed -i "s/^POLICY_TEMPLATE=.*/POLICY_TEMPLATE=$template/" "$MODPATH/config.conf" || abort "! 无法保留模板设置" ;;
+  esac
+
   . "$MODDIR/common/direct.sh" || abort "! 直通辅助脚本缺失"
   policy_nomount_ready || abort "! 请先启用 NoMount 元模块并重启，再安装本模块"
   packages=$(policy_packages "$MODPATH/packages.txt") || abort "! 包名配置无效，请检查 packages.txt"
@@ -77,20 +86,21 @@ on_install() {
 
   if [ "$(direct_setting)" = 0 ]; then
     ui_print "* 88.2kHz 直通：设置为关闭，可在 config.conf 里打开"
-  elif direct_supported; then
-    ui_print "- 播放器申请直通时，88.2kHz 起直通（系统原本 96kHz 起），可在 config.conf 里关"
+  elif direct_supported "$INSTALLED"; then
+    ui_print "- 播放器申请直通时，88.2kHz 起直通（系统原本 96kHz 起）"
+    ui_print "- 不申请直通的播放器（如 Tidal）：在 KernelSU 里点开本模块，选“直通”"
     if [ "$(direct_volume_setting)" = off ]; then
       ui_print "* 扬声器直通音量补偿：设置为关闭，可在 config.conf 里打开"
     else
-      ui_print "- 扬声器直通按音量档位自动补偿音量，可在 config.conf 里微调或关"
+      ui_print "- 扬声器直通按音量档位自动补偿音量，可在同一页面微调或关"
     fi
   else
     ui_print "* 系统音频库和适配的版本不同，88.2kHz 直通不改，其他功能照常"
   fi
 
-  DESC="为ColorOS提供最佳音乐体验 | 修补 Multimedia + MetaAudio 策略 | 88.2kHz 起直通 | 编辑packages.txt自定义包名 | 状态: 请重启检查"
+  DESC="为ColorOS提供最佳音乐体验 | 修补 Multimedia + MetaAudio 策略 | 88.2kHz 起直通 | 点开模块选应用和播放器直通 | 状态: 请重启检查"
   sed -i "s/^description=.*/description=$DESC/" "$MODPATH/module.prop" 2>/dev/null
-  ui_print "* 配置文件: $INSTALLED/packages.txt"
+  ui_print "* 在 KernelSU 里点开本模块可以选应用；名单存在 $INSTALLED/packages.txt"
   ui_print "* 请重启完成 NoMount 策略交付与检查；旧版挂载将在重启后清除"
 }
 
@@ -107,6 +117,8 @@ set_permissions() {
   set_perm "$MODPATH/post-mount.sh" 0 0 0755
   set_perm "$MODPATH/packages.txt" 0 0 0644
   set_perm "$MODPATH/config.conf" 0 0 0644
+  set_perm "$MODPATH/apps.conf" 0 0 0644
+  set_perm_recursive "$MODPATH/webroot" 0 0 0755 0644
   set_perm "$MODPATH/module.prop" 0 0 0644
   [ ! -d "$MODPATH/.policy_state" ] || set_perm_recursive "$MODPATH/.policy_state" 0 0 0755 0644
   [ ! -d "$MODPATH/policy" ] || set_perm_recursive "$MODPATH/policy" 0 0 0755 0644

@@ -31,9 +31,9 @@ PATCHES = {
           0x4f2b0: ("410b0054", "5a000014"),
           0x4f538: ("00" * 20, "e8ee41b9e94740b93f01086b01f8ff5412000014")},
 }
-# The volume part, which Dolby module 1.5.6 does not have; test_direct_volume.py runs its code.
+# The added code (volume, apps), which Dolby module 1.5.6 does not have; test_direct_code.py runs it.
 WRITTEN = dict(build_direct.shell_patches())
-VOLUME = {0xb553c: "0041201e", 0xd7380: "00" * 192, 0xd0: "80930a0000000000" * 2}
+VOLUME = {0x4b048: "20013fd6", 0xb553c: "0041201e", 0xd7380: "00" * len(WRITTEN[0xd7380]), 0xd0: "80930a0000000000" * 2}
 PATCHES[APM].update({offset: (old, WRITTEN[offset].hex()) for offset, old in VOLUME.items()})
 FAKE_NM = r'''#!/usr/bin/env python3
 import os, pathlib, sys
@@ -81,6 +81,7 @@ policy_prepare() (
 '''
 HOST_DIRECT = r'''
 DIRECT_ROOT=$TEST_ROOT
+APPS_LIST=$TEST_API/packages.list
 direct_set_label() { :; }
 direct_label_ok() { :; }
 direct_audio_pid() { head -n 1 "$TEST_API/audio" 2>/dev/null; }
@@ -138,7 +139,7 @@ class Base(unittest.TestCase):
     def module(self, where):
         """A copy of the source tree whose Android boundaries point at the host."""
         shutil.copytree(ROOT / "common", where / "common")
-        for name in ("module.prop", "packages.txt", "config.conf", "post-fs-data.sh", "post-mount.sh", "service.sh"):
+        for name in ("module.prop", "packages.txt", "config.conf", "apps.conf", "post-fs-data.sh", "post-mount.sh", "service.sh"):
             shutil.copy(ROOT / name, where)
         library = where / "common/policy.sh"
         library.write_text(library.read_text().replace("policy_prepare() (", "policy_prepare_host() (") + HOST_POLICY + HOST_PREPARE)
@@ -281,6 +282,158 @@ class DirectTests(Base):
         self.setting(0)
         self.start()
         self.assertEqual(self.props(), [])
+
+    def apps(self, text):
+        (self.api / "packages.list").write_text(
+            "com.example.one 10101 0 /data/user/0/com.example.one\ncom.example.two 10102 0 /data\n"
+            "com.aspiro.tidal 10483 0 /data\n")
+        (self.mod / "apps.conf").write_bytes(text.encode())
+
+    def app_props(self):
+        return [p.removeprefix("debug.cme.app.") for p in self.props() if ".app." in p]
+
+    def test_app_settings_become_properties_at_boot(self):
+        self.assertEqual(self.shell("apps_rows").stdout, b"")          # the shipped file lists nothing
+        self.apps("# comment\r\ncom.example.one direct 4\r\ncom.example.two default off\ncom.not.installed direct global\n"
+                  "com.example.one direct 13\nbad direct 1\ncom.x;reboot direct 1\ncom.example.two on 1\n"
+                  "com.aspiro.tidal direct global\ncom.example.one direct -12 extra\n")
+        self.start()
+        self.assertEqual(self.app_props(), [f"10101={3 + 68 * 256}", "10102=2", "10483=1"])
+        self.assertIn("com.not.installed skipped", (self.mod / "enhance.log").read_text())
+
+    def test_no_app_properties_while_direct_is_off(self):
+        self.apps("com.example.one direct 4\n")
+        self.setting(0)
+        self.start()
+        self.assertEqual(self.app_props(), [])
+
+    def web(self, *args, dump="", code=0):
+        """common/webui.sh with fake Android commands."""
+        tools = self.work / "tools"
+        tools.mkdir(exist_ok=True)
+        (self.api / "dump").write_text(dump)
+        for name, body in (("dumpsys", 'cat "$TEST_API/dump"'), ("am", 'echo "$*" >> "$TEST_API/am"'),
+                           ("cmd", '[ "$1" != media_session ] || { echo "[V] volume is 74 in range [0..160]"; exit; }\n'
+                                   'echo "$*" >> "$TEST_API/cmd"')):
+            (tools / name).write_text(f"#!/bin/sh\n{body}\n")
+            (tools / name).chmod(0o755)
+        script = self.mod / "common/webui.sh"
+        if "tidal_label() { :; }" not in script.read_text():
+            script.write_text(script.read_text().replace("\nboot_id=", "\ntidal_label() { :; }\nboot_id="))
+        env = dict(self.env, PATH=f"{tools}:{self.env['PATH']}", WEBUI_DATA=str(self.work / "data"))
+        result = subprocess.run(["sh", str(script), *args], env=env, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, code, result.stderr.decode())
+        return result.stdout.decode()
+
+    DIRECT_DUMP = """ Outputs (2):
+  1. Port ID: 9; I/O handle: 37; IOProfile name:deep_buffer_out; Latency: 129; 0x0008 (AUDIO_OUTPUT_FLAG_DEEP_BUFFER)
+     Devices: {AUDIO_DEVICE_OUT_SPEAKER, @:}
+      id 10: - ActivityCount: 0, StopTime: 1, , Volume: -25.750, MuteCount: 00
+      1. Port ID: 394; Session ID: 2537; uid 10102; State: Inactive
+         AUDIO_FORMAT_PCM_16_BIT; 48000; Channel mask: 0x3
+         Stream: 3; Flags: 00000008; Refcount: 0; InternalMute: No
+  2. Port ID: 50; I/O handle: 125; IOProfile name:direct_pcm_out; Latency: 129; 0x0001 (AUDIO_OUTPUT_FLAG_DIRECT)
+     Devices: {AUDIO_DEVICE_OUT_SPEAKER, @:}
+      id 0: - ActivityCount: 1, StopTime: 0, 
+      id 10: - ActivityCount: 1, StopTime: 0, , Volume: -19.300, MuteCount: 00
+      1. Port ID: 395; Session ID: 2545; uid 10101; State: Active
+         AUDIO_FORMAT_PCM_FLOAT; 96000; Channel mask: 0x3
+         Stream: 3; Flags: 00000001; Refcount: 1; InternalMute: No
+ Inputs (1):
+      1. Port ID: 1; Session ID: 9; uid 10102; State: Active
+         AUDIO_FORMAT_PCM_16_BIT; 48000; Channel mask: 0x3
+         Stream: 3; Flags: 0
+"""
+
+    def test_web_page_state(self):
+        self.apps("com.example.one direct -3\ncom.gone default off\n")
+        self.start()
+        (self.api / "audio").write_text("999\n")
+        lines = self.web("state", dump=self.DIRECT_DUMP).splitlines()
+        for line in ("version=4.0.0", "record=active", "status=88.2k直通已生效，音量自动补偿", "direct=1", "volume=0", "tidal=off",
+                     "app|com.example.one|direct|-3|10101", "app|com.gone|default|off|",
+                     "play|10101|direct_pcm_out|PCM_FLOAT|96000|-19.300|{SPEAKER}"):
+            self.assertIn(line, lines)
+        self.assertEqual(len([x for x in lines if x.startswith("play|")]), 1)
+
+    def test_web_page_changes_an_app_at_once(self):
+        self.apps("# keep\ncom.example.one direct 4\ncom.example.two default off\n")
+        self.web("app", "com.example.one", "default", "-12", dump=self.DIRECT_DUMP)
+        self.web("app", "com.aspiro.tidal", "direct", "global")
+        self.assertEqual((self.mod / "apps.conf").read_text(),
+                         "# keep\ncom.example.one default -12\ncom.example.two default off\ncom.aspiro.tidal direct global\n")
+        self.assertEqual(self.app_props(), [f"10101={2 + 52 * 256}", "10483=1"])
+        # one step and back, and only while direct output is playing
+        self.assertEqual((self.api / "cmd").read_text(), "audio set-volume 3 73\naudio set-volume 3 74\n")
+        self.web("remove", "com.example.one")
+        self.assertEqual(self.app_props()[-1], "10101=0")
+        self.assertNotIn("example.one", (self.mod / "apps.conf").read_text())
+        before = (self.mod / "apps.conf").read_text()
+        for bad in (("app", "a;reboot", "direct", "1"), ("app", "com.a", "on", "1"), ("app", "com.a", "direct", "13"),
+                    ("app", "com.a", "direct", "+3"), ("app", "com.a", "direct"), ("remove", "../x.y"), ("remove", ".*"), ("x",), ()):
+            self.web(*bad, code=2)
+        self.assertEqual((self.mod / "apps.conf").read_text(), before)
+
+    def test_web_page_common_settings(self):
+        before = (self.mod / "config.conf").read_text()
+        self.web("volume", "-3")
+        self.web("direct", "0")
+        self.assertEqual((self.mod / "config.conf").read_text(),
+                         before.replace("DIRECT_VOLUME=0", "DIRECT_VOLUME=-3").replace("\nDIRECT_88K=1", "\nDIRECT_88K=0"))
+        self.assertEqual(self.props(), ["debug.cme.direct_volume=-3"])
+        self.web("volume", "off")
+        self.assertEqual(self.props()[-1], "debug.cme.direct_volume=-100")
+        for bad in (("volume", "global"), ("volume", "20"), ("direct", "2"), ("tidal", "1")):
+            self.web(*bad, code=2)
+
+    def test_web_page_policy_list_and_template(self):
+        self.start()
+        def state():
+            lines = self.web("state").splitlines()
+            return ([x[7:] for x in lines if x.startswith("policy|")], [x[9:] for x in lines if x.startswith("template=")],
+                    [x[14:] for x in lines if x.startswith("policypending=")])
+        self.assertEqual(state(), (["com.salt.music"], ["qqmusic"], ["0"]))
+        self.web("policy", "remove", "com.salt.music", code=1)          # the last one stays
+        self.web("policy", "add", "com.example.one")
+        self.web("policy", "add", "com.example.one")
+        self.assertEqual(state(), (["com.salt.music", "com.example.one"], ["qqmusic"], ["1"]))
+        self.assertTrue((self.mod / "packages.txt").read_text().startswith("#"))
+        self.web("policy", "remove", "com.salt.music")
+        self.assertEqual(state()[0], ["com.example.one"])
+        self.web("policy", "add", "com.salt.music")
+        self.web("policy", "remove", "com.example.one")
+        self.assertEqual(state(), (["com.salt.music"], ["qqmusic"], ["0"]))      # back to what is in use
+        self.web("template", "heytap")
+        self.assertEqual(state()[1:], (["heytap"], ["1"]))
+        (self.api / "rules").unlink()
+        self.start()
+        self.assertEqual(state()[1:], (["heytap"], ["0"]))
+        before = (self.mod / "packages.txt").read_text()
+        for bad in (("policy", "add", "a"), ("policy", "add", "com.x;id"), ("policy", "x", "com.a.b"), ("template", "spotify"), ("template",)):
+            self.web(*bad, code=2)
+        self.web("policy", "add", "com.1x.y", code=1)
+        self.assertEqual((self.mod / "packages.txt").read_text(), before)
+
+    def test_web_page_tidal_24_bit(self):
+        store = self.work / "data/com.aspiro.tidal/files/datastore"
+        file = store / "flagOverrides.preferences_pb"
+        def state(): return re.search(r"tidal=(.*)", self.web("state")).group(1)
+        self.assertEqual(state(), "none")
+        self.web("tidal", "on", code=1)
+        self.apps("")
+        self.web("tidal", "on", code=1)                # never opened: no data yet
+        store.mkdir(parents=True)
+        self.web("tidal", "on")
+        self.assertEqual(file.read_bytes(), b"\x0a\x21\x0a\x1bandroid-player-float-output\x12\x02\x08\x01")
+        self.assertEqual((state(), len(list(store.iterdir()))), ("on", 1))
+        self.assertEqual((self.api / "am").read_text(), "force-stop com.aspiro.tidal\n")
+        self.web("tidal", "off")
+        self.assertEqual((state(), file.exists()), ("off", False))
+        file.write_bytes(b"other overrides")
+        self.assertEqual(state(), "other")
+        self.web("tidal", "on", code=1)
+        self.web("tidal", "off", code=1)
+        self.assertEqual(file.read_bytes(), b"other overrides")
 
     def test_other_system_build_only_skips_direct(self):
         self.system(APM, self.stock[APM] + b"newer build")
@@ -481,9 +634,11 @@ class InstallTests(Base):
         own = self.modules / "coloros_music_enhance"
         own.mkdir()
         (own / "packages.txt").write_text("com.own.player\n")
+        (own / "apps.conf").write_text("com.own.player direct 3\n")
         (own / "config.conf").write_text("DIRECT_88K=0\n")
         text = self.install()
         self.assertIn("com.own.player", (self.new / "packages.txt").read_text())
+        self.assertEqual((self.new / "apps.conf").read_text(), "com.own.player direct 3\n")
         self.assertEqual(self.direct(), "DIRECT_88K=0")
         self.assertIn("设置为关闭", text)
 
@@ -499,10 +654,30 @@ class InstallTests(Base):
                 self.assertEqual(self.option("DIRECT_VOLUME"), f"DIRECT_VOLUME={kept}")
                 self.assertEqual("音量补偿：设置为关闭" in text, value == "off")
 
+    def test_template_survives_an_upgrade(self):
+        own = self.modules / "coloros_music_enhance"
+        own.mkdir()
+        (own / "packages.txt").write_text("com.own.player\n")
+        for value, kept in (("netease", "netease"), ("nonsense", "qqmusic")):
+            shutil.copy(ROOT / "config.conf", self.new)
+            (own / "config.conf").write_text(f"POLICY_TEMPLATE={value}\n")
+            self.install()
+            self.assertEqual(self.option("POLICY_TEMPLATE"), f"POLICY_TEMPLATE={kept}")
+
     def test_first_install_keeps_the_choice_made_in_the_dolby_module(self):
         self.dolby(0)
         self.install()
         self.assertEqual(self.direct(), "DIRECT_88K=0")
+
+    def test_upgrade_over_an_older_patched_copy_is_supported(self):
+        own = self.modules / "coloros_music_enhance"
+        (own / "direct").mkdir(parents=True)
+        for target in (EXT, APM):
+            (own / "direct" / target.rsplit("/", 1)[1]).write_bytes(b"older patch")
+        (self.api / "rules").write_text("".join(f"{t} -> {own}/direct/{t.rsplit('/', 1)[1]}\n" for t in (EXT, APM)))
+        text = self.install()
+        self.assertIn("88.2kHz 起直通", text)
+        self.assertNotIn("不改，其他功能照常", text)
 
     def test_unsupported_system_is_announced(self):
         self.system(EXT, b"other build")

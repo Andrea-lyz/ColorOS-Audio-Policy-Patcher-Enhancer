@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 QQ = "com.tencent.qqmusic"
 HEYTAP = "com.heytap.music"
+NETEASE = "com.netease.cloudmusic"
 SALT = "com.salt.music"
 EXTRA = "org.example.player"
 NEW = "com.example.newplayer"
@@ -499,6 +500,48 @@ class GeneratorTests(PolicyTestCase):
         result, output = self.generate("meta_audio", source, (NEW,))
         self.assert_status(result)
         self.assertEqual(self.assert_meta_audio(source, output, (NEW,)), 1)
+
+    def template(self, value):
+        self.write(self.mod / "config.conf", f"POLICY_TEMPLATE={value}\n".encode())
+
+    def multimedia_with_all_models(self):
+        source = self.source()
+        self.write(source, f"""<filter-conf>
+  <version>1</version>
+  <fade><name>{HEYTAP}</name><attribute>5</attribute><name>{QQ}</name><attribute>7</attribute>
+    <name>{NETEASE}</name><attribute>8</attribute></fade>
+  <only-heytap><name>{HEYTAP}</name><attribute>x</attribute></only-heytap>
+  <only-qq><name>{QQ}</name><attribute>x</attribute></only-qq>
+  <cross><name>{NETEASE}</name><attribute>{{"{NETEASE}:play":{{}}}}</attribute></cross>
+</filter-conf>
+""".encode())
+        return source
+
+    def test_chosen_template_decides_the_entries(self):
+        source = self.multimedia_with_all_models()
+        for value, expected in (("heytap", {"fade": "5", "only-heytap": "x"}), ("qqmusic", {"fade": "7", "only-qq": "x"}),
+                                ("netease", {"fade": "8"}), ("other", {"fade": "7", "only-qq": "x"})):
+            with self.subTest(value=value):
+                self.template(value)
+                result, output = self.generate("multimedia", source, (NEW,))
+                self.assert_status(result)
+                found = {}
+                for section in ET.parse(output).getroot():
+                    children = list(section)
+                    for i, node in enumerate(children):
+                        if node.text == NEW:
+                            found[section.tag] = children[i + 1].text
+                self.assertEqual(found, expected)
+
+    def test_chosen_template_for_meta_audio_and_its_fallback(self):
+        source = self.source("meta_audio")
+        for value, field in (("heytap", "heytap-fallback"), ("qqmusic", "first QQ & future field"), ("netease", "heytap-fallback")):
+            with self.subTest(value=value):
+                self.template(value)
+                result, output = self.generate("meta_audio", source, (NEW,))
+                self.assert_status(result)
+                item = next(n for n in ET.parse(output).getroot().findall("MetaAudioItem") if n.findtext("name") == NEW)
+                self.assertEqual(item.findtext("newVendorField"), field)
 
     def test_no_template_fails_without_publishing_usable_xml(self):
         for kind in GENERATORS:

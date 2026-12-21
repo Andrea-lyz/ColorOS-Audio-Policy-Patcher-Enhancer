@@ -9,6 +9,8 @@
 - **改名**：“Salt Music音频增强”改名为“ColorOS 音乐增强”，模块 ID 从 `SaltMusicEnhance` 改为 `coloros_music_enhance`，日志改名为 `enhance.log`。直接刷入即可，会自动搬走旧版的应用名单和原始策略副本，并在重启时卸载旧版。
 - **88.2 kHz 直通**：从杜比模块 1.5.6 搬来。播放器自己申请直通（如椒盐音乐的 Direct PCM）时，88.2 kHz 起就能直通，同一播放器切换采样率时直通不断。`config.conf` 的 `DIRECT_88K` 可关；第一次安装会沿用杜比模块里的开关。目前只适配 PJZ110 ColorOS 17.0.2.300，其他系统上自动跳过，应用名单照常工作。
 - **扬声器直通音量**：直通没有杜比和手机自带音效抬音量，平时听着比混音小。现在按音量档位自动补偿：74 档（满 160）及以下加 4 dB，往上逐渐减少，120 档起不加。`config.conf` 的 `DIRECT_VOLUME` 可以再加减几 dB 或关掉。耳机、蓝牙和混音不变。
+- **设置页面**：在 KernelSU 里点开模块就能用。每个播放器可选“默认”或“直通”，像 Tidal 这样不申请直通的播放器，88.2 kHz 及以上的双声道歌曲也能在扬声器上直通；直通音量可以按播放器单独调，松手就能听到；还能打开 Tidal 的 24 位输出。杜比、多声道、44.1 / 48 kHz、耳机和蓝牙照旧。
+- **音效名单和模板**：不用再手写 `packages.txt`，在同一页面的“音效”里从应用列表选。模板可以在 QQ音乐（默认）、ColorOS 自带的音乐、网易云音乐里三选一（[#1](https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/issues/1)），改完重启生效。
 - 直通部分出问题会自己退回：连续两次开机没完成就停用；audioserver 反复重启时立即换回原厂文件；别的模块占用了同一个库时不去碰。
 - 模块状态同时显示策略和直通两部分的结果。
 - 支持 KernelSU 在线更新，以后的新版会在管理器里提示。
@@ -19,6 +21,8 @@
 - **Renamed** from “Salt Music音频增强” to “ColorOS 音乐增强”. The module ID changes from `SaltMusicEnhance` to `coloros_music_enhance` and the log to `enhance.log`. Just install it: the app list and original policy copies are taken over and the old module is removed at the next reboot.
 - **Direct output from 88.2 kHz**, moved here from Dolby module 1.5.6. Players that request direct output (for example Direct PCM in Salt Player) now get it from 88.2 kHz and keep it when the sample rate changes between tracks. Switch it off with `DIRECT_88K=0` in `config.conf`; the first installation keeps the choice made in the Dolby module. Only PJZ110 ColorOS 17.0.2.300 is supported so far; elsewhere it is skipped and the app list works as before.
 - **Direct volume on the speaker**: direct output is not raised by Dolby or the phone's own effects and usually sounds quieter than the mixer path. It is now compensated by volume step: +4 dB up to step 74 of 160, less above that, nothing from step 120. `DIRECT_VOLUME` in `config.conf` adds or removes a few dB or switches it off. Headphones, Bluetooth and the mixer path are unchanged.
+- **Settings page** inside KernelSU. Each player can be set to stock behaviour or direct output, so players that never ask for it, such as Tidal, also play stereo tracks from 88.2 kHz straight to the speaker. The direct volume can be set per player and is audible at once, and 24-bit output in Tidal can be switched on. Dolby, multichannel, 44.1/48 kHz, headphones and Bluetooth are unchanged.
+- **App list and template**: apps are now picked from a list on the same page instead of editing `packages.txt`. Their entries can be copied from QQ Music (default), the built-in Music app or NetEase Cloud Music ([#1](https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/issues/1)); reboot to apply.
 - The direct part backs out on its own: it is disabled after two unfinished boots, the stock files return at once if audioserver keeps restarting, and files already replaced by another module are left alone.
 - The module status shows the result of both parts.
 - Supports KernelSU online updates.

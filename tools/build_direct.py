@@ -1,4 +1,4 @@
-"""Assemble tools/direct_volume.S and put the bytes into common/direct.sh.
+"""Assemble tools/direct.S and put the bytes into common/direct.sh.
 
     python tools/build_direct.py [--write] [<directory with the stock libaudiopolicymanagerdefault.so> [<output>]]
 
@@ -8,7 +8,7 @@ repository, it also prints the SHA-256 for DIRECT_APM_OUT.
 import hashlib, os, pathlib, re, shutil, struct, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-CAVE, HOOK = 0xd7380, 0xb553c
+CAVE, HOOK, ROUTE = 0xd7380, 0xb553c, 0x4b048
 SEGMENT = 0x40 + 2 * 56          # program header of the executable segment
 
 
@@ -24,14 +24,15 @@ def assemble():
     with tempfile.TemporaryDirectory() as tmp:
         obj, raw = os.path.join(tmp, "a.o"), os.path.join(tmp, "a.bin")
         subprocess.run([tool("clang"), "--target=aarch64-linux-android35", "-march=armv8.3-a", "-c",
-                        str(ROOT / "tools/direct_volume.S"), "-o", obj], check=True)
+                        str(ROOT / "tools/direct.S"), "-o", obj], check=True)
         subprocess.run([tool("llvm-objcopy"), "-O", "binary", "-j", ".text", obj, raw], check=True)
         return pathlib.Path(raw).read_bytes()
 
 
 def patches(code):
-    """(file offset, stock bytes, new bytes) of the volume part."""
+    """(file offset, stock bytes, new bytes) of the added code."""
     return [
+        (ROUTE, bytes.fromhex("20013fd6"), struct.pack("<I", 0x94000000 | (CAVE + 4 - ROUTE) // 4)),
         (HOOK, bytes.fromhex("0041201e"), struct.pack("<I", 0x94000000 | (CAVE - HOOK) // 4)),
         (CAVE, bytes(len(code)), code),
         # Extend the executable segment to the end of its page, so that it covers the added code.
@@ -57,11 +58,12 @@ def octal(data):
 
 
 COMMENTS = {
+    ROUTE: "0x4b048: blr x9 -> bl 0xd7384 (asking for an output once the device is known)",
     HOOK: "0xb553c: fmov s0,s8 -> bl 0xd7380 (the volume in dB on its way to the output)",
-    CAVE: "0xd7380: the added code, see tools/direct_volume.S",
+    CAVE: "0xd7380: the added code, see tools/direct.S",
     SEGMENT + 0x20: "Executable segment up to the end of its page, to cover the added code",
 }
-START, END = "    # volume: written by tools/build_direct.py --write\n", "    # volume end\n"
+START, END = "    # added code: written by tools/build_direct.py --write\n", "    # added code end\n"
 
 
 def shell_text(code):
