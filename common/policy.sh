@@ -46,6 +46,47 @@ policy_config_hash() (
     { policy_template; policy_packages "$MODDIR/packages.txt" 2>/dev/null | sort; } | sha256sum | awk '{print $1}'
 )
 
+# The apps of the list whose stereo songs become spatial audio, STEREO_SPATIAL in config.conf
+policy_stereo() (
+    chosen=$(sed -n 's/^STEREO_SPATIAL=\([A-Za-z0-9_. ]*\).*/\1/p' "$MODDIR/config.conf" 2>/dev/null | tail -n 1)
+    [ -n "$chosen" ] || exit 0
+    policy_packages "$MODDIR/packages.txt" 2>/dev/null | while IFS= read -r name; do
+        case " $chosen " in *" $name "*) printf '%s\n' "$name" ;; esac
+    done
+)
+
+# Apps for which the system's own policy has stereo spatial audio
+policy_stereo_stock() {
+    cat "$MODDIR/.policy_state/"multimedia_*.base.xml 2>/dev/null | tr -d '\r' |
+        sed -n '/<spatializer-whitelist>/,/<\/spatializer-whitelist>/s/.*<name>[[:space:]]*\([^<[:space:]]*\).*/\1/p'
+}
+
+# kind base source output: the finished policy, from the one without the user's choice about stereo songs
+policy_stereo_build() (
+    if [ "$1" = meta_audio ]; then
+        # Holographic audio lets the stereo songs of the other apps pass untouched.
+        keep=" $({ policy_stereo; policy_stereo_stock; } | tr '\n' ' ') "
+        drop=$(policy_packages "$MODDIR/packages.txt" 2>/dev/null | while IFS= read -r name; do
+            case "$keep" in *" $name "*) continue ;; esac
+            grep -q ">[[:space:]]*$name[[:space:]]*<" "$3" || printf '%s ' "$name"
+        done)
+        awk -v packages="$drop" -f "$MODDIR/common/meta_drop.awk" "$2" > "$4" && [ -s "$4" ] && chmod 0644 "$4"
+        exit
+    fi
+    models=''
+    for name in "$(policy_template)" heytap qqmusic netease; do models="$models $(policy_model "$name")"; done
+    awk -v packages="$(policy_stereo | tr '\n' ' ')" -v models="$models" -f "$MODDIR/common/stereo_spatial.awk" "$2" > "$4" &&
+        [ -s "$4" ] && chmod 0644 "$4"
+)
+
+policy_model() {
+    case "$1" in
+        heytap) printf 'com.heytap.music\n' ;;
+        qqmusic) printf 'com.tencent.qqmusic\n' ;;
+        netease) printf 'com.netease.cloudmusic\n' ;;
+    esac
+}
+
 policy_hash() {
     sha256sum "$1" 2>/dev/null | awk 'length($1) == 64 && $1 !~ /[^0-9a-f]/ { print $1; ok=1; exit } END { if (!ok) exit 1 }'
 }
@@ -118,11 +159,7 @@ policy_transform() (
     for name in "$(policy_template)" heytap qqmusic netease; do
         case "$tried" in *" $name "*) continue ;; esac
         tried="$tried$name "
-        case "$name" in
-            heytap) model=com.heytap.music ;;
-            qqmusic) model=com.tencent.qqmusic ;;
-            netease) model=com.netease.cloudmusic ;;
-        esac
+        model=$(policy_model "$name")
         grep -qF "$model" "$source" || continue      # reading the whole file takes seconds on a phone
         awk -v kind="$kind" -v packages="$packages" -v model="$model" -f "$MODDIR/common/policy_xml.awk" "$source" > "$transformed"
         status=$?
@@ -147,6 +184,8 @@ policy_prepare() (
     source_tmp="$original.tmp.$$"
     output_tmp="$output.tmp.$$"
     key_tmp="$fingerprint.tmp.$$"
+    # What takes long is kept without the choice about stereo songs, which can change at any time.
+    built="$state/$id.base.xml"
     trap 'rm -f "$source_tmp" "$output_tmp" "$key_tmp"' 0
     trap 'exit 1' 1 2 3 15
 
@@ -178,9 +217,9 @@ policy_prepare() (
     version=$(policy_version "$source_tmp" 2>> "$LOG") || { policy_log "$id ERROR: source XML/version unsupported"; return 1; }
     package_hash=$(printf '%s\n' "$packages" | sha256sum | awk '{print $1}') || return 1
     engine_hash=$({ cat "$MODDIR/common/policy.sh" "$MODDIR/common/policy_xml.awk" "$MODDIR/common/patch_$kind.sh"; } | sha256sum | awk '{print $1}') || return 1
-    key="3|$(policy_template)|$kind|$target|$source_hash|$package_hash|$engine_hash"
+    key="4|$(policy_template)|$kind|$target|$source_hash|$package_hash|$engine_hash"
     output_hash=''
-    [ ! -f "$output" ] || output_hash=$(policy_hash "$output")
+    [ ! -f "$built" ] || output_hash=$(policy_hash "$built")
     saved=''
     [ ! -f "$fingerprint" ] || saved=$(cat "$fingerprint")
     if [ -n "$output_hash" ] && [ "$saved" = "$key|$output_hash" ]; then
@@ -197,10 +236,13 @@ policy_prepare() (
         fi
         output_hash=$(policy_hash "$output_tmp") || return 1
         chmod 0644 "$output_tmp" || return 1
-        mv -f "$source_tmp" "$original" && mv -f "$output_tmp" "$output" || return 1
+        mv -f "$source_tmp" "$original" && mv -f "$output_tmp" "$built" || return 1
         printf '%s\n' "$key|$output_hash" > "$key_tmp" && chmod 0644 "$key_tmp" && mv -f "$key_tmp" "$fingerprint" || return 1
         policy_log "$id prepared: version=$version source=$target"
     fi
+    policy_stereo_build "$kind" "$built" "$original" "$output_tmp" || { policy_log "$id ERROR: spatial audio list not written"; return 1; }
+    output_hash=$(policy_hash "$output_tmp") || return 1
+    if [ "$(policy_hash "$output")" != "$output_hash" ]; then mv -f "$output_tmp" "$output" || return 1; fi
     printf '%s|%s|%s|%s|%s|%s|%s\n' "$id" "$kind" "$target" "$output" "$source_hash" "$output_hash" "$version"
 )
 
@@ -232,4 +274,65 @@ policy_prepare_all() (
     done
     chmod 0644 "$manifest_tmp" "$errors_tmp" || return 1
     mv -f "$manifest_tmp" "$MODDIR/.policy_state/manifest" && mv -f "$errors_tmp" "$MODDIR/.policy_state/errors" || return 1
+)
+
+policy_cloud_meta() { printf '%s/Meta_Audio_Policy_Online.xml\n' "${POLICY_CLOUD:-/data/oplus/multimedia}"; }
+
+# Also run early at boot, in case the phone went off while the stand-in was there.
+policy_meta_clean() {
+    [ -e "$MODDIR/.policy_state/meta_cloud" ] || return 0
+    rm -f "$(policy_cloud_meta)" && rm -f "$MODDIR/.policy_state/meta_cloud"
+}
+
+# The system's own way to announce a new policy from the cloud, see tools/Reload.java.
+policy_reload() {
+    CLASSPATH="$MODDIR/common/reload.dex" timeout 15 app_process / Reload "$@" < /dev/null >> "${LOG:-$MODDIR/enhance.log}" 2>&1
+}
+
+# The service behind holographic audio reads its policy again only from the place for policies from the cloud.
+# Without one there, the given file stands in for a moment.
+policy_meta_reload() (
+    state="$MODDIR/.policy_state"
+    cloud=$(policy_cloud_meta)
+    if ! grep -q '^meta_audio_online|' "$state/manifest"; then
+        [ ! -e "$cloud" ] || { policy_log "Holographic audio list: new policy from the cloud, reboot required"; return 1; }
+        trap policy_meta_clean 0
+        trap 'exit 1' 1 2 3 15
+        : > "$state/meta_cloud" && cat "$1" > "$cloud" && chmod 0644 "$cloud" || return 1
+    fi
+    policy_reload meta_policy_update=true
+)
+
+# Put the current choice about stereo songs into the delivered policies and let the system read them again.
+# 0 = in effect for the next song, anything else = it will be after a reboot.
+policy_stereo_apply() (
+    state="$MODDIR/.policy_state"
+    boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
+    [ -n "$boot_id" ] && [ "$(cat "$state/complete" 2>/dev/null)" = "$boot_id" ] || return 1
+    # Other changes are waiting for a reboot anyway.
+    [ "$(cat "$state/applied" 2>/dev/null)" = "$(policy_config_hash)" ] || return 1
+    policy_nomount_ready || return 1
+    manifest_tmp="$state/manifest.new"
+    : > "$manifest_tmp" || return 1
+    while IFS='|' read -r id kind target output source_hash expected_hash version; do
+        real=$(policy_delivery_path "$target" "$output") || return 1
+        policy_nomount_matches "$target" "$real" || return 1
+        [ "$(policy_hash "$real")" = "$expected_hash" ] || return 1
+        policy_stereo_build "$kind" "$state/$id.base.xml" "$state/$id.source.xml" "$state/$id.new" || return 1
+        expected_hash=$(policy_hash "$state/$id.new") || return 1
+        printf '%s|%s|%s|%s|%s|%s|%s\n' "$id" "$kind" "$target" "$output" "$source_hash" "$expected_hash" "$version"
+    done < "$state/manifest" >> "$manifest_tmp" || return 1
+    grep -q '|multimedia|' "$manifest_tmp" || return 1
+    chmod 0644 "$manifest_tmp" && mv -f "$manifest_tmp" "$state/manifest" || return 1
+    while IFS='|' read -r id kind target output source_hash expected_hash version; do
+        # Written in place: the NoMount rule may stand for this very file.
+        real=$(policy_delivery_path "$target" "$output") || return 1
+        cat "$state/$id.new" > "$output" || return 1
+        [ "$real" = "$output" ] || cat "$state/$id.new" > "$real" || return 1
+        [ "$(policy_hash "$target")" = "$expected_hash" ] || { policy_log "$id ERROR: spatial audio list not visible"; return 1; }
+    done < "$state/manifest" || return 1
+    policy_reload rom_update=true || { policy_log "Spatial audio list: reload failed"; return 1; }
+    meta=$(sed -n 's/^\([^|]*\)|meta_audio|.*/\1/p' "$state/manifest" | head -n 1)
+    [ -z "$meta" ] || policy_meta_reload "$state/$meta.new" || { policy_log "Holographic audio list: reload failed"; return 1; }
+    policy_stereo > "$state/stereo" && policy_log "Spatial audio list: $(policy_stereo | tr '\n' ' ')reloaded"
 )

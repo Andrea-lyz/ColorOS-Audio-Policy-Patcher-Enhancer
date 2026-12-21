@@ -176,9 +176,9 @@ function volumeControl(name, modes, value, commit) {
 }
 
 // ---- state ----
-let state = { apps: [], playing: [], policy: [] };
+let state = { apps: [], playing: [], policy: [], stereo: {} };
 function parse(text) {
-  const result = { apps: [], playing: [], policy: [] };
+  const result = { apps: [], playing: [], policy: [], stereo: {} };
   for (const line of text.split('\n')) {
     if (line.startsWith('app|')) {
       const [, name, route, volume, id] = line.split('|');
@@ -187,7 +187,9 @@ function parse(text) {
       const [, uid, output, format, rate, volume, device] = line.split('|');
       result.playing.push({ uid: Number(uid) % 100000, output, format, rate: Number(rate), volume, device });
     } else if (line.startsWith('policy|')) {
-      result.policy.push(line.slice(7));
+      const [, name, stereo] = line.split('|');
+      result.policy.push(name);
+      result.stereo[name] = stereo;
     } else if (line.includes('=')) {
       // "policy|" lines are the list, "policy=" is its status
       result[line.slice(0, line.indexOf('=')).replace(/^policy$/, 'policyStatus')] = line.slice(line.indexOf('=') + 1);
@@ -350,12 +352,31 @@ function policyChange(args) {
   change(args).then(load).then(() => { if (Number(state.policypending)) toast(RESTART); });
 }
 
+// Apps on the system's own list get it anyway.
+function stereoSwitch(name) {
+  const system = state.stereo[name] === 'system';
+  return el('label', { className: 'row stereo' },
+    el('span', { textContent: system ? '双声道空间音频由系统打开' : '双声道空间音频' }),
+    el('input', {
+      type: 'checkbox', role: 'switch', checked: system || state.stereo[name] === '1', disabled: system,
+      'aria-label': `${label(name)} 双声道空间音频`,
+      onchange(event) {
+        const on = event.currentTarget.checked;
+        state.stereo[name] = on ? '1' : '0';
+        change(['stereo', name, on ? 1 : 0]).then(load).then(() => {
+          if (state.stereo[name] !== (on ? '1' : '0')) return;      // failed, already said so
+          toast(Number(state.policypending) ? RESTART : `已${on ? '打开' : '关闭'}，手动切歌后生效`);
+        });
+      },
+    }));
+}
+
 function drawEffect() {
   const text = state.policyStatus || '重启后显示状态';
   $('policy-status').textContent = text;
   $('policy-dot').className = text === '策略已就绪' ? 'good' : '';
   readLabels(state.policy);
-  $('policy-apps').replaceChildren(...state.policy.map(name => el('div', { className: 'item' }, icon(name),
+  $('policy-apps').replaceChildren(...state.policy.flatMap(name => [el('div', { className: 'item' }, icon(name),
     el('span', {}, el('b', { textContent: label(name) }), el('small', { textContent: name })),
     el('button', {
       className: 'remove', type: 'button', textContent: '移除', 'aria-label': `移除 ${label(name)}`,
@@ -363,7 +384,7 @@ function drawEffect() {
         if (state.policy.length === 1) { toast('至少要留一个应用'); return; }
         policyChange(['policy', 'remove', name]);
       },
-    }))));
+    })), stereoSwitch(name)]));
   $('templates').replaceChildren(...Object.entries(MODELS).map(([key, [name, title, note]]) => el('button', {
     className: 'item', type: 'button', role: 'radio', 'aria-checked': String(state.template === key),
     onclick() {

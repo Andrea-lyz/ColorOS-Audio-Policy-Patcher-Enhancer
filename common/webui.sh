@@ -65,14 +65,32 @@ nudge() (
     cmd audio set-volume 3 "$index" > /dev/null 2>&1
 )
 
-# policy|package, plus what the policies were built from at boot
+# policy|package|stereo songs as spatial audio (0, 1, or system: on the system's own list), plus what the policies were built from at boot
 policy_state() {
     printf 'template=%s\n' "$(policy_template)"
     printf 'policy=%s\n' "$(sed -n 's/^description=.*状态: \([^；]*\).*/\1/p' "$MODDIR/module.prop")"
     applied=$(cat "$MODDIR/.policy_state/applied" 2>/dev/null)
-    if [ -z "$applied" ] || [ "$applied" = "$(policy_config_hash)" ]; then printf 'policypending=0\n'; else printf 'policypending=1\n'; fi
-    policy_packages "$MODDIR/packages.txt" 2>/dev/null | sed 's/^/policy|/'
+    if [ -z "$applied" ] || { [ "$applied" = "$(policy_config_hash)" ] && stereo_applied; }; then printf 'policypending=0\n'; else printf 'policypending=1\n'; fi
+    stock=" $(policy_stereo_stock | tr '\n' ' ') "
+    chosen=" $(policy_stereo | tr '\n' ' ') "
+    policy_packages "$MODDIR/packages.txt" 2>/dev/null | while IFS= read -r name; do
+        case "$stock" in *" $name "*) printf 'policy|%s|system\n' "$name"; continue ;; esac
+        case "$chosen" in *" $name "*) printf 'policy|%s|1\n' "$name" ;; *) printf 'policy|%s|0\n' "$name" ;; esac
+    done
 }
+
+stereo_applied() {
+    [ ! -f "$MODDIR/.policy_state/stereo" ] || [ "$(cat "$MODDIR/.policy_state/stereo")" = "$(policy_stereo)" ]
+}
+
+# package 0|1
+stereo_set() (
+    policy_packages "$MODDIR/packages.txt" 2>/dev/null | grep -qxF "$1" || { printf '名单里没有这个应用\n' >&2; exit 1; }
+    list=$(policy_stereo | grep -vxF "$1")
+    [ "$2" = 0 ] || list=$(printf '%s\n%s\n' "$list" "$1" | sed '/^$/d')
+    set_option STEREO_SPATIAL "$(printf '%s\n' "$list" | tr '\n' ' ' | sed 's/ $//')" || exit 1
+    policy_stereo_apply || policy_log "Spatial audio list: in effect after a reboot"
+)
 
 # add|remove package; the last one stays, because an empty list means the default app
 policy_edit() (
@@ -94,7 +112,8 @@ policy_edit() (
         fi
         [ "$1" = remove ] || printf '%s\n' "$2"
     } > "$tmp"
-    policy_packages "$tmp" > /dev/null && chmod 0644 "$tmp" && mv -f "$tmp" "$MODDIR/packages.txt"
+    policy_packages "$tmp" > /dev/null && chmod 0644 "$tmp" && mv -f "$tmp" "$MODDIR/packages.txt" &&
+        set_option STEREO_SPATIAL "$(policy_stereo | tr '\n' ' ' | sed 's/ $//')"
 )
 
 set_option() (
@@ -150,6 +169,10 @@ case "$1" in
         case "$2" in add|remove) ;; *) exit 2 ;; esac
         apps_valid_package "$3" || exit 2
         policy_edit "$2" "$3" ;;
+    stereo)
+        apps_valid_package "$2" || exit 2
+        case "$3" in 0|1) ;; *) exit 2 ;; esac
+        stereo_set "$2" "$3" ;;
     template)
         case "$2" in qqmusic|heytap|netease) ;; *) exit 2 ;; esac
         set_option POLICY_TEMPLATE "$2" ;;

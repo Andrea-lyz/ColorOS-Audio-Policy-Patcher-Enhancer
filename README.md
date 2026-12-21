@@ -23,6 +23,7 @@
 **音效名单**（“音效”页）
 
 - 从应用列表里选，不用手写包名；模板三选一
+- 每个应用可选双声道歌曲要不要加工成空间音频，默认不要；多声道歌曲始终可以用
 - 系统策略和在线云控策略各自打补丁，保留原版本和全部原有条目
 - 系统更新、云控更新或改了名单后，下次开机自动检查并重建
 
@@ -98,6 +99,14 @@
 
 模板对名单里所有应用生效。某份策略里没有选中的应用时，依次改用自带音乐、QQ音乐、网易云音乐。模板条目里写着模板应用自己进程名的，不会复制。
 
+**双声道空间音频**：每个应用下面有一个开关，默认关闭，手动切歌后生效，不用重启。
+
+- 关闭时，双声道歌曲不经系统的空间音频和全息音频处理；打开后，会被加工成环绕声。
+- 关闭时，这个应用也不参与全息音频，比如和其他应用同时出声时的方位摆放。
+- 5.1、全景声这类多声道歌曲不受它影响，手机或耳机打开空间音频就会用上。播放器要真的送出多声道才行：椒盐音乐开着 Direct PCM 时会先压成双声道。
+- QQ音乐等应用在系统自己的名单里，由系统打开，这里关不掉。
+- 有其他改动等着重启时，这个开关也一起等到重启后生效。
+
 ### 手动编辑
 
 一般用不到。三个文件都在 `/data/adb/modules/coloros_music_enhance/`，升级时保留，直接改要重启生效。
@@ -106,7 +115,7 @@
 |---|---|
 | `packages.txt` | 音效名单，一行一个包名；`#` 开头的整行是注释。有写错的行会报错；清空等于默认的 `com.salt.music` |
 | `apps.conf` | 直通设置，一行一个 `包名 走法 音量`，例如 `com.aspiro.tidal direct 4`。走法 `default` / `direct` / `all`（所有采样率，要打开实验室功能）；音量 `global` / `-12`～`12` / `off` |
-| `config.conf` | `POLICY_TEMPLATE` 模板、`DIRECT_88K` 直通总开关、`DIRECT_VOLUME` 通用音量、`LAB_DIRECT_ALL` 实验室功能 |
+| `config.conf` | `POLICY_TEMPLATE` 模板、`DIRECT_88K` 直通总开关、`DIRECT_VOLUME` 通用音量、`LAB_DIRECT_ALL` 实验室功能、`STEREO_SPATIAL` 双声道也做成空间音频的应用（包名用空格分开） |
 
 ## 工作原理
 
@@ -422,6 +431,9 @@ bash scripts/build.sh 4.0.0
 │   ├── watch_atlas.sh         # 开机时等待并观察 Atlas
 │   ├── webui.sh               # 设置页面的后台
 │   ├── policy_xml.awk         # XML 结构/版本检查与模板克隆
+│   ├── stereo_spatial.awk     # 双声道空间音频名单
+│   ├── meta_drop.awk          # 从全息音频名单里去掉应用
+│   ├── reload.dex             # 让音频服务重新读取策略
 │   ├── patch_multimedia.sh    # Multimedia 入口
 │   └── patch_meta_audio.sh    # MetaAudio 入口
 ├── scripts/build.sh           # 本地/CI 共用的运行时白名单打包
@@ -430,6 +442,7 @@ bash scripts/build.sh 4.0.0
 ├── tests/test_direct_code.py  # 模拟执行加进库里的机器码
 ├── tools/direct.S             # 选走法和音量补偿的源码
 ├── tools/build_direct.py      # 编译上面的源码并写进 direct.sh
+├── tools/Reload.java          # reload.dex 的源码和编译方法
 ├── tools/update_json.py       # 在线更新用的 update.json
 ├── webroot/                   # KernelSU 设置页面
 ├── apps.conf                  # 每个播放器的走法和音量
@@ -539,6 +552,7 @@ A music module for ColorOS (named “ColorOS 音乐增强”, formerly “Salt M
 **App list** (音效 page)
 
 - Pick apps from a list instead of typing package names; three templates to copy from
+- Choose per app whether stereo songs become spatial audio, off by default; multichannel songs can always use it
 - System and online policies are patched separately, keeping their versions and every original entry
 - System updates, online policy updates and list changes are picked up at the next boot
 
@@ -614,6 +628,14 @@ Choose the apps and the template on the 音效 page, then reboot.
 
 The template applies to every listed app. A policy without it falls back to the built-in Music app, QQ Music and NetEase, in that order. Entries naming a process of the template app are not copied.
 
+**双声道空间音频 (stereo spatial audio)**: a switch below every app, off by default. It applies after you skip to another track, without a reboot.
+
+- Off keeps the system's spatial audio and holographic audio (全息音频) from processing stereo songs; on turns them into surround sound.
+- While it is off, the app also takes no part in holographic audio, such as placing apps that play at the same time around you.
+- Multichannel songs (5.1, Atmos) do not depend on it and use spatial audio whenever it is on for the phone or headphones, provided the player really sends more than two channels. Salt Player mixes them down to stereo while its Direct PCM is on.
+- Apps on the system's own list, such as QQ Music, are switched on by the system and cannot be switched off here.
+- While another change is waiting for a reboot, this switch waits with it.
+
 ### Editing by hand
 
 Normally not needed. The files are in `/data/adb/modules/coloros_music_enhance/`, survive upgrades and apply after a reboot.
@@ -622,7 +644,7 @@ Normally not needed. The files are in `/data/adb/modules/coloros_music_enhance/`
 |---|---|
 | `packages.txt` | App list, one package name per line; lines starting with `#` are comments. Invalid lines are reported; an empty list means the default `com.salt.music` |
 | `apps.conf` | Direct output, one `package route volume` per line, for example `com.aspiro.tidal direct 4`. Route `default` / `direct` / `all` (every rate, needs the experimental switch); volume `global` / `-12` to `12` / `off` |
-| `config.conf` | `POLICY_TEMPLATE`, `DIRECT_88K` (main switch), `DIRECT_VOLUME` (common volume), `LAB_DIRECT_ALL` (experimental switch) |
+| `config.conf` | `POLICY_TEMPLATE`, `DIRECT_88K` (main switch), `DIRECT_VOLUME` (common volume), `LAB_DIRECT_ALL` (experimental switch), `STEREO_SPATIAL` (apps whose stereo songs become spatial audio, separated by spaces) |
 
 ## How it works
 
@@ -864,6 +886,9 @@ Source tree:
 │   ├── watch_atlas.sh         # Waits for Atlas during startup
 │   ├── webui.sh               # Commands behind the settings page
 │   ├── policy_xml.awk         # XML structure/version checks and template cloning
+│   ├── stereo_spatial.awk     # List of apps with stereo spatial audio
+│   ├── meta_drop.awk          # Takes apps out of the holographic audio list
+│   ├── reload.dex             # Makes the audio service read the policies again
 │   ├── patch_multimedia.sh    # Multimedia entry point
 │   └── patch_meta_audio.sh    # MetaAudio entry point
 ├── scripts/build.sh           # Shared local/CI runtime allowlist packaging
@@ -872,6 +897,7 @@ Source tree:
 ├── tests/test_direct_code.py  # Emulates the code added to the library
 ├── tools/direct.S             # Source of routing and volume compensation
 ├── tools/build_direct.py      # Assembles it and updates direct.sh
+├── tools/Reload.java          # Source of reload.dex and how to build it
 ├── tools/update_json.py       # update.json for online updates
 ├── webroot/                   # KernelSU settings page
 ├── apps.conf                  # Route and volume per player

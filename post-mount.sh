@@ -32,6 +32,7 @@ if ! policy_prepare_all boot; then
     exit 0
 fi
 policy_config_hash > "$state/applied"
+policy_stereo > "$state/stereo"
 policy_nomount_apply || { policy_log "ERROR: NoMount delivery did not complete"; exit 0; }
 printf '%s\n' "$boot_id" > "$state/complete.tmp" &&
     mv -f "$state/complete.tmp" "$state/complete" || exit 0

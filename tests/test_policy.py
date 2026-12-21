@@ -310,7 +310,8 @@ exec bash "$2" "$MODDIR" "$3" "$4" "$5"
         added = 0
         for before, after in zip(original, actual):
             names = [n.text.strip() for n in before.findall("name")]
-            if QQ not in names:
+            # the generator leaves the choice about stereo songs to policy_stereo_build
+            if QQ not in names or before.tag == "spatializer-whitelist":
                 self.assertEqual(semantic(after), semantic(before), before.tag)
                 continue
             children = list(before)
@@ -366,8 +367,11 @@ exec bash "$2" "$MODDIR" "$3" "$4" "$5"
         return added
 
     def assert_policy(self, kind, source, output, packages=(SALT,)):
-        check = self.assert_multimedia if kind == "multimedia" else self.assert_meta_audio
-        return check(source, output, packages)
+        if kind == "multimedia":
+            return self.assert_multimedia(source, output, packages)
+        # without a choice about stereo songs the apps are only in the base
+        self.assert_meta_audio(source, output, ())
+        return self.assert_meta_audio(source, self.mod / ".policy_state" / (output.stem + ".base.xml"), packages)
 
 
 class PackageTests(PolicyTestCase):
@@ -468,12 +472,67 @@ class GeneratorTests(PolicyTestCase):
         root = ET.parse(output).getroot()
         self.assertEqual(root.find("adaptation-app-hires").findall("name")[1].text, SALT)
         spatial = [n.text for n in root.find("spatializer-whitelist").findall("name")]
-        self.assertEqual(spatial.count(SALT), 1)
+        self.assertEqual(spatial.count(SALT), 0)
         result, second = self.generate("multimedia", output, (SALT, EXTRA, QQ),
                                        self.work / "second-pass.xml")
         self.assert_status(result)
         self.assert_multimedia(output, second, (SALT, EXTRA, QQ))
         self.assertEqual(semantic(ET.parse(second).getroot()), semantic(root))
+
+    def test_stereo_choice_only_adds_the_chosen_apps_to_the_spatializer_list(self):
+        source = self.source()
+        result, base = self.generate("multimedia", source, (SALT, EXTRA, QQ))
+        self.assert_status(result)
+        self.write_config("\n".join((SALT, EXTRA, QQ)))
+        output = self.work / "stereo.xml"
+        section = "spatializer-whitelist"
+        text = base.read_bytes()
+        for name, text in (("lines", text), ("crlf", text.replace(b"\n", b"\r\n")),
+                           ("one line", re.sub(rb"\s*\n\s*", b"", text) + b"\n")):
+            for chosen, added in (("", []), (SALT, [SALT]), (EXTRA + " " + SALT, [SALT, EXTRA]),
+                                  (QQ, []), ("com.salt com.salt.musicx com.not.listed", [])):
+                with self.subTest(text=name, chosen=chosen):
+                    self.write(base, text)
+                    self.write(self.mod / "config.conf", "POLICY_TEMPLATE=netease\nSTEREO_SPATIAL=" + chosen + "\n")
+                    self.assert_status(self.policy("policy_stereo_build", "multimedia", base, source, output))
+                    before, after = ET.parse(base).getroot(), ET.parse(output).getroot()
+                    stock = [n.text for n in before.find(section)]
+                    expected = stock + [x for app in added for x in (app, "stock-spatial")]
+                    self.assertEqual([n.text for n in after.find(section)], expected)
+                    before.remove(before.find(section))
+                    after.remove(after.find(section))
+                    self.assertEqual(semantic(after), semantic(before))
+                    if not added:
+                        self.assertEqual(output.read_bytes(), text)
+        self.write(base, b"<filter-conf><spatializer-whitelist></filter-conf>\n")
+        self.assertNotEqual(self.policy("policy_stereo_build", "multimedia", base, source, output).returncode, 0)
+        self.write(base, b"<filter-conf><other/></filter-conf>\n")             # a policy without the list
+        self.assert_status(self.policy("policy_stereo_build", "multimedia", base, source, output))
+        self.assertEqual(output.read_bytes(), base.read_bytes())
+
+    def test_stereo_choice_keeps_the_other_apps_out_of_holographic_audio(self):
+        source = self.source("meta_audio")
+        result, base = self.generate("meta_audio", source, (SALT, EXTRA, QQ))
+        self.assert_status(result)
+        self.write_config("\n".join((SALT, EXTRA, QQ)))
+        output = self.work / "meta.xml"
+        text = base.read_bytes()
+        stock_names = {n.text.strip() for n in ET.parse(source).getroot().iterfind("MetaAudioItem/name")}
+        self.assertTrue({SALT, EXTRA} - stock_names)
+        for name, text in (("lines", text), ("one line", re.sub(rb"\s*\n\s*", b"", text) + b"\n")):
+            for chosen, stock, kept in (("", "", ()), (SALT, "", (SALT,)), (EXTRA + " " + SALT, "", (SALT, EXTRA)),
+                                        ("", EXTRA, (EXTRA,))):
+                with self.subTest(text=name, chosen=chosen, stock=stock):
+                    self.write(base, text)
+                    self.write(self.mod / "config.conf", "STEREO_SPATIAL=" + chosen + "\n")
+                    self.write(self.mod / ".policy_state/multimedia_system_ext.base.xml",
+                               f"<spatializer-whitelist>\n<name>{stock}</name>\n</spatializer-whitelist>\n")
+                    self.assert_status(self.policy("policy_stereo_build", "meta_audio", base, source, output))
+                    self.assertEqual(self.assert_meta_audio(source, output, (*kept, QQ)), len(set(kept) - stock_names))
+                    if len(kept) == 2:
+                        self.assertEqual(output.read_bytes(), text)
+        self.write(base, b"<filter-conf><MetaAudioItem></filter-conf>\n")
+        self.assertNotEqual(self.policy("policy_stereo_build", "meta_audio", base, source, output).returncode, 0)
 
     def test_meta_copies_first_qq_with_all_fields_and_preserves_existing_items(self):
         source = self.source("meta_audio")
@@ -656,7 +715,7 @@ class PrepareTests(PolicyTestCase):
                 self.prepare(kind, id, source)
                 output = self.mod / "policy" / (id + ".xml")
                 self.assert_policy(kind, source, output, (SALT, NEW))
-                self.assertIn(NEW.encode(), output.read_bytes())
+                self.assertIn(NEW.encode(), (self.mod / ".policy_state" / (output.stem + ".base.xml")).read_bytes())
                 fingerprint = self.fingerprint(id)
                 self.write_config(SALT + "\n")
                 self.prepare(kind, id, source)
@@ -680,9 +739,14 @@ class PrepareTests(PolicyTestCase):
                 root.find("version").text = "77777777"
                 self.write(output, xml_bytes(root))
                 self.prepare(kind, id, source)
-                self.assertEqual(self.call_count(), calls + 1)
+                # the output is always put together again from the cached base
+                self.assertEqual(self.call_count(), calls)
                 self.assertEqual(semantic(ET.parse(output).getroot()), expected)
                 self.assert_snapshot(id, source)
+                self.write(self.mod / ".policy_state" / (id + ".base.xml"), xml_bytes(root))
+                self.prepare(kind, id, source)
+                self.assertEqual(self.call_count(), calls + 1)
+                self.assertEqual(semantic(ET.parse(output).getroot()), expected)
 
     def test_engine_change_invalidates_cache_even_when_output_still_exists(self):
         self.instrument_generators()
