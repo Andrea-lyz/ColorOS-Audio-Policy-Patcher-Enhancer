@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Check shell syntax
+        run: |
+          for f in *.sh common/*.sh scripts/*.sh; do bash -n "$f"; done
+          for f in *.sh common/*.sh; do dash -n "$f"; done
+
+      - name: Run tests
+        run: |
+          for t in tests/test_*.py; do python3 "$t"; done
+
+      - name: Build the module ZIP and update.json
+        run: |
+          asset="$(bash scripts/build.sh "" "$RUNNER_TEMP/release")"
+          unzip -l "$asset"
+          python3 tools/update_json.py Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer "$asset" "$RUNNER_TEMP/release"

@@ -42,6 +42,7 @@ done
 RUNTIME_PATHS=(
   META-INF
   common
+  config.conf
   customize.sh
   module.prop
   packages.txt
@@ -82,6 +83,7 @@ chmod 0755 \
 chmod 0644 \
   "$STAGE_DIR/module.prop" \
   "$STAGE_DIR/common/policy_xml.awk" \
+  "$STAGE_DIR/config.conf" \
   "$STAGE_DIR/packages.txt" \
   "$STAGE_DIR/META-INF/com/google/android/updater-script"
 

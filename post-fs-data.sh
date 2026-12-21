@@ -2,7 +2,7 @@
 # shellcheck shell=sh
 # NoMount may initialize later in the same synchronous post-fs-data loop.
 MODDIR=$(cd "$(dirname "$0")" && pwd) || exit 0
-LOG="$MODDIR/saltmusic.log"
+LOG="$MODDIR/enhance.log"
 umask 022
 . "$MODDIR/common/policy.sh" || exit 0
 

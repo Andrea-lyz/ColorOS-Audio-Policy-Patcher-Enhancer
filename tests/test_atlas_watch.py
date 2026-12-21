@@ -100,7 +100,7 @@ class ObserverTests(unittest.TestCase):
     def test_transient_identity_failure_is_logged_and_retried(self):
         result = self.run_observer("transient")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("rc=15 reason=namespace_unavailable", self.read("saltmusic.log"))
+        self.assertIn("rc=15 reason=namespace_unavailable", self.read("enhance.log"))
         self.assertEqual(self.read("scans").strip(), "3")
         self.assert_verified()
 
@@ -110,14 +110,14 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(self.read("scans").strip(), "120")
         self.assertEqual(self.read("repairs"), "")
         self.assertEqual(self.read(".policy_state/atlas_verified"), "")
-        log = self.read("saltmusic.log")
+        log = self.read("enhance.log")
         self.assertEqual(log.count("identity rejected:"), 1)
         self.assertIn("phase=identity:4242:namespace_unavailable", log)
 
     def test_discovery_execution_failure_is_not_silent_process_absence(self):
         result = self.run_observer("discovery_error")
         self.assertEqual(result.returncode, 0, result.stderr)
-        log = self.read("saltmusic.log")
+        log = self.read("enhance.log")
         self.assertEqual(log.count("discovery failed:"), 1)
         self.assertIn("phase=discovery:rc=126", log)
         self.assertEqual(self.read("repairs"), "")
@@ -133,7 +133,7 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(len(self.read("repairs").splitlines()), 1)
         self.assertEqual(self.read(".policy_state/atlas_verified"), "")
-        self.assertIn("guard/verification failed", self.read("saltmusic.log"))
+        self.assertIn("guard/verification failed", self.read("enhance.log"))
 
     def test_disabled_module_never_discovers_or_verifies(self):
         (self.module / "disable").touch()

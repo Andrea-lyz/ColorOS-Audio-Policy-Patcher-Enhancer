@@ -1,8 +1,10 @@
-# ColorOS Audio Policy Patcher Enhancer
+# ColorOS 音乐增强
 
-> Salt Music 音频增强 · 依赖 NoMount 元模块
+> ColorOS Audio Policy Patcher Enhancer · 原名“Salt Music音频增强” · 依赖 NoMount 元模块
 
-一个面向 ColorOS 的系统无修改音频策略补丁模块。它以 OEM 已有音乐策略为模板，为 Salt Music 或你指定的其他应用补充 Multimedia 与 MetaAudio 策略条目。系统与在线 XML 分别生成补丁，保留各自版本及全部原有策略，由 ROM 按原有规则选择和仲裁；OTA、云控或包名变化在下次开机时检查并重建，没有后台热重载。
+一个面向 ColorOS 的系统无修改音乐增强模块，做两件互不影响的事：让你指定的音乐应用用上系统自带的音乐音效策略；让申请直通的播放器从 88.2 kHz 起就能直通（目前只适配 PJZ110 的一个系统版本，见 [88.2 kHz 直通](#882-khz-直通)）。
+
+策略部分是音频策略补丁。它以 OEM 已有音乐策略为模板，为 Salt Music 或你指定的其他应用补充 Multimedia 与 MetaAudio 策略条目。系统与在线 XML 分别生成补丁，保留各自版本及全部原有策略，由 ROM 按原有规则选择和仲裁；OTA、云控或包名变化在下次开机时检查并重建，没有后台热重载。
 
 [English](#english)
 
@@ -16,12 +18,16 @@
 - 统一读取包名、检查 XML 结构及版本、克隆模板，并结合源文件、配置、补丁引擎及输出哈希校验缓存
 - 开机时先准备全部目标，再注册 NoMount 规则；准备失败时不交付旧产物
 - 系统策略生成标准 `system/system_ext/etc/` 目录树，在线 `/data` 策略显式注册 NoMount 规则；不生成真实策略挂载
+- 88.2 kHz 起直通，同一播放器切换采样率时直通不断；`config.conf` 里可关，系统版本不匹配时自动跳过，不影响策略部分
+- 带 `updateJson`，新版会在 KernelSU 管理器里提示更新
 
 ## 兼容性与验证范围
 
 - 目标平台延续原有的 ColorOS 15 及以上支持范围，具体取决于设备上的 OEM 策略结构
 - 特定 PJZ110（ColorOS 17 / Android 17）已完成 v3.2.1 冷启动检查；Salt 播放期日志确认 MetaAudio 空间音频（`IsSpat(Y)`）、Spatializer 和 Relative World 头部追踪均已触发。这不代表所有 ColorOS 15–17 设备均已实测兼容
 - 必须启用 NoMount 元模块并重启，确保 `/data/adb/modules/nomount/bin/nm version` 可用；以 KernelSU + NoMount 为迁移目标，APatch + NoMount 尚未完整验证，传统 Magisk 挂载不再支持
+
+- 88.2 kHz 直通只认 PJZ110 ColorOS 17.0.2.300 的两个音频策略库（按 SHA-256 核对），其他系统上只有策略部分生效
 
 不同机型和 ColorOS 版本的策略结构可能不同。安装前请保留可用的恢复方式。缺少源文件、源 XML 损坏、结构或版本检查失败，以及缺少可用模板时，会明确报告失败。MetaAudio 不会在模板缺失时编造默认条目。
 
@@ -33,7 +39,11 @@
 2. 先启用 NoMount 元模块并重启，再在 KernelSU（或待验收的 APatch）管理器中刷入 ZIP。
 3. 重启设备，查看本次启动日志和检查结果。
 
-本 README 描述 v3.2.1 的源码和验证范围；安装包及完整中英文更新日志见 [GitHub Release](https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/releases/tag/v3.2.1)。
+### 从 Salt Music音频增强（3.2.1 及更早）升级
+
+4.0.0 起模块 ID 从 `SaltMusicEnhance` 改成 `coloros_music_enhance`，管理器会把它当成另一个模块。直接刷入新版即可，不用先卸载：安装时会搬走旧版的 `packages.txt` 和原始策略副本，成功后给旧版打上卸载标记，重启时由管理器删掉。安装失败时旧版原样保留。3.2.1 及更早没有在线更新，要手动刷一次。
+
+完整中英文更新日志见 [CHANGELOG.md](CHANGELOG.md)。
 
 全新安装的默认配置包含 Salt Music：
 
@@ -48,7 +58,7 @@ com.salt.music
 安装后编辑：
 
 ```text
-/data/adb/modules/SaltMusicEnhance/packages.txt
+/data/adb/modules/coloros_music_enhance/packages.txt
 ```
 
 每行填写一个完整 Android 应用包名，不填写应用显示名称或用逗号拼接多个包名。空行和以 `#` 开头的整行注释会被忽略。例如：
@@ -83,6 +93,56 @@ com.kugou.android
 
 OTA、云控文件更新和包名修改均在下次开机检查并重建。`service.sh` 核对 NoMount 精确规则、目标和产物哈希、残留文件挂载及进程视图。停用或卸载后重启，不要只在元模块 WebUI 中热切换本模块，在线规则不在其自动扫描范围内。
 
+## 88.2 kHz 直通
+
+播放器自己申请直通输出（如椒盐音乐的 Direct PCM）时，系统原本只给 96 kHz 起的歌直通，88.2 kHz 会被转成 48 kHz 走混音。这部分把门槛放到 88.2 kHz。
+
+- 默认打开。`config.conf` 的 `DIRECT_88K` 改成 `0` 可关，重启生效；升级时保留设置。
+- 44.1 / 48 kHz 照系统原样走混音；不申请直通或硬件解码（offload）的播放器不受影响。
+- 直通的声音不经过杜比和手机自带音效，和系统原来的 96 kHz 直通一样。
+- 这部分原来在[杜比模块](https://github.com/Andrea-lyz/dolby-pjz110-fix) 1.5.6 里。杜比模块还是 1.5.6 时由它提供，本模块认出来就不重复挂，状态显示“由旧版杜比模块提供”，开关也以它的 `config.conf` 为准。第一次安装本模块时会沿用杜比模块里的开关。
+
+### 改了什么
+
+| 库 | 函数 | 位置 | 原来 | 改成 | 作用 |
+|---|---|---|---|---|---|
+| `/system_ext/lib64/libaudiopolicyextimpl.so` | `handlePcmDirectOutputEffects` | `0x4c9a4` | `cmp w8,#0x176` | `#0x157` | 低于门槛的直通 / offload 请求被改成 deep buffer（走混音，好让手机自带音乐音效作用上） |
+| `/system/lib64/libaudiopolicymanagerdefault.so` | `openDirectOutput` | `0x4f310` | `cmp w8,#0x177` | `#0x158` | 有“不能 offload 的音效”（手机自带的 OplusAudioX）开着就不给直通，OPLUS 只豁免 96k 起；从 44.1k 切到 88.2k 时上一首还在混音上，它就开着 |
+| 同上 | `openDirectOutput` | `0x4f2b0` | `b.ne` | `b` | 直通口满了时，OPLUS 对 `direct_pcm_out` 直接拒绝；改成和 AOSP 一样让旧的那一路让位 |
+| 同上 | `openDirectOutput` | `0x4f538` | 只打 ALOGV 日志 | 比较会话号 | 旧输出口的会话号（`+0x1ec`）和新请求相同才关掉它，否则照原样退回混音 |
+
+两处门槛按 `采样率 >> 8` 比较，改完都是 88064：88.2k 和 96k 一样，44.1k / 48k 不变。
+
+**为什么只让给同一个会话**：直通口只有 1 路，DSP 也只有一路 PCM offload 的处理图。椒盐每首歌用同一个会话号，切歌时旧的直通口还没关，新歌就开不出直通，只能整首走混音。让同会话的旧口让位，新歌从头就直通；别的应用来抢时还是退回混音，不会互相关掉。把 `direct_pcm_out` 的 `maxOpenCount` 改成 2 试过：DSP 建不出第二路，新歌开头约 0.3 秒没声音，已放弃。
+
+**已知**：一首歌自然放完、下一首采样率不同时，上一首缓冲里没放完的部分（不到 0.3 秒）可能被截掉，没实测。
+
+### 怎样生效和退回
+
+`common/direct.sh` 在 post-mount 阶段（audioserver 启动前）核对两个库的 SHA-256，以手机上的原厂文件为底改字节，再核对结果，用 NoMount 规则交付。两个库要么都换，要么都不换。不改系统文件，规则只在内存里，关掉或停用模块后重启即恢复。
+
+出问题时会自己退回：
+
+- 连续两次开机没有完成，就停用这部分，重装模块或把开关关一次再开可恢复。
+- 开机后 audioserver 反复重启，立即撤掉规则，让它下次用原厂文件启动。
+- 已有别的模块替换了这两个库，不碰它的规则，状态显示冲突。
+
+模块状态里“；”后面就是这部分的结果。播放 88.2k 的歌时，出声的线程应是 `type 1 (DIRECT)`、采样率 88200：
+
+```sh
+cat /data/adb/modules/coloros_music_enhance/.policy_state/direct
+grep Direct /data/adb/modules/coloros_music_enhance/enhance.log
+dumpsys media.audio_flinger | grep -E '^Output thread|Sample rate:'
+```
+
+### 适配新系统版本
+
+系统更新后两个库变了，状态会显示“不支持此系统版本”，照原厂 96 kHz 起直通。要继续用：
+
+- 扩展库里在 `handlePcmDirectOutputEffects` 找 `lsr w8, w8, #8; cmp w8, #0x176; b.hi`。
+- 本体里在 `openDirectOutput` 找 `lsr w8, w8, #8; cmp w8, #0x177; b.hs`；打印 `can't open new direct pcm output for session` 之前的 `cmp w24, #0x1; b.ne`（目标是 AOSP 让位循环）；让位循环里打印 `closeOutput %d to prioritize` 的 ALOGV 那段（换成会话号比较，偏移看复用直通口时和 `[sp,#0x44]` 比较的那个字段）。
+- 更新 `common/direct.sh` 的校验值和十进制偏移（代码段文件偏移等于地址），用 `DIRECT_STOCK_DIR=<两个原厂库所在目录> python3 tests/test_direct.py` 核对，再上真机。
+
 ## 日志与检查
 
 Android 17 报告列出了来自本模块 `policy/*.xml` 的三条真实挂载。3.2.1 移除早期根挂载和 Atlas 补挂，删除 `skip_mount`，交由 NoMount VFS 交付。NoMount 不可用时明确失败，不回退到真实挂载。
@@ -92,8 +152,8 @@ Android 17 报告列出了来自本模块 `policy/*.xml` 的三条真实挂载�
 在设备的 root shell 中查看以下信息：
 
 ```sh
-MODDIR=/data/adb/modules/SaltMusicEnhance
-cat "$MODDIR/saltmusic.log"
+MODDIR=/data/adb/modules/coloros_music_enhance
+cat "$MODDIR/enhance.log"
 cat "$MODDIR/.policy_state/manifest"
 cat "$MODDIR/.policy_state/errors"
 cat "$MODDIR/packages.txt"
@@ -121,18 +181,21 @@ python3 tests/test_policy.py
 python3 tests/test_nomount.py
 python3 tests/test_atlas.py
 python3 tests/test_atlas_watch.py
-bash scripts/build.sh 3.2.1
+python3 tests/test_direct.py
+bash scripts/build.sh 4.0.0
 ```
 
-`tests/test_policy.py` 支持合成策略用例及可选的本地设备 XML 回归；本地回归用于检查生成逻辑，不能替代启用模块后的设备验收。
+`tests/test_policy.py` 支持合成策略用例及可选的本地设备 XML 回归；本地回归用于检查生成逻辑，不能替代启用模块后的设备验收。`tests/test_direct.py` 用仿造的库检查 88.2 kHz 直通和安装搬家；原厂库不能公开，`DIRECT_STOCK_DIR` 指向它们时才核对真实校验值。
 
-构建产物为 `dist/ColorOS-Audio-Policy-Patcher-Enhancer-v3.2.1.zip`，对应 `version=3.2.1`、`versionCode=30201`。仅打包运行文件，不包含 `skip_mount`、生成的策略目录树、文档、测试和本地排查数据。
+构建产物为 `dist/ColorOS-Audio-Policy-Patcher-Enhancer-v4.0.0.zip`，对应 `version=4.0.0`、`versionCode=40000`。仅打包运行文件，不包含 `skip_mount`、生成的策略目录树、文档、测试和本地排查数据。
 
 ## 手动发布工作流
 
-仓库提供 **Build and Release** 手动工作流。在 GitHub **Actions** 页面选择该工作流，点击 **Run workflow**，显式填写待发布版本号，例如 `3.2.1`。
+仓库提供 **Build and Release** 手动工作流。在 GitHub **Actions** 页面选择该工作流，点击 **Run workflow**，显式填写待发布版本号，例如 `4.0.0`。
 
 工作流校验版本、设置 ZIP 内的 `module.prop`、运行回归并检查 ZIP，然后从 `CHANGELOG.md` 提取相应版本的中英文说明，创建或更新对应 Release 及其资产。
+
+`module.prop` 的 `updateJson` 指向最新 Release 里的 `update.json`，工作流用 `tools/update_json.py` 生成它，并把更新日志作为 `changelog.md` 一起上传。`versionCode` 比手机上的大，KernelSU 管理器才会提示更新。
 
 ## 目录结构
 
@@ -144,11 +207,15 @@ bash scripts/build.sh 3.2.1
 ├── common/
 │   ├── policy.sh              # 共享配置、目标、缓存与补丁流程
 │   ├── nomount.sh             # NoMount 接口、源保护和交付
+│   ├── direct.sh              # 88.2 kHz 直通
 │   ├── policy_xml.awk         # XML 结构/版本检查与模板克隆
 │   ├── patch_multimedia.sh    # Multimedia 入口
 │   └── patch_meta_audio.sh    # MetaAudio 入口
 ├── scripts/build.sh           # 本地/CI 共用的运行时白名单打包
 ├── tests/test_policy.py       # 合成用例与可选本地设备 XML 回归
+├── tests/test_direct.py       # 88.2 kHz 直通与安装搬家
+├── tools/update_json.py       # 在线更新用的 update.json
+├── config.conf                # 88.2 kHz 直通开关
 ├── customize.sh               # 安装/升级及包名保留
 ├── post-fs-data.sh            # 只清理旧交付文件并记录本次启动
 ├── post-mount.sh              # NoMount 初始化后准备并交付策略
@@ -160,14 +227,18 @@ bash scripts/build.sh 3.2.1
 设备运行时目录：
 
 ```text
-/data/adb/modules/SaltMusicEnhance/
+/data/adb/modules/coloros_music_enhance/
 ├── packages.txt
-├── saltmusic.log
+├── config.conf
+├── enhance.log
 ├── .policy_state/
 │   ├── manifest               # 本次启动目标清单
 │   ├── errors                 # 不可用、失败或延迟的目标
 │   ├── <id>.source.xml        # 对应目标的干净源副本
-│   └── <id>.fingerprint       # 源/配置/引擎及输出哈希
+│   ├── <id>.fingerprint       # 源/配置/引擎及输出哈希
+│   ├── direct                 # 本次开机的 88.2 kHz 直通结果
+│   └── direct.try             # 还没确认完成的开机次数
+├── direct/                    # 改好的两个音频策略库
 └── policy/
     └── <id>.xml               # 对应目标的补丁 XML
 ```
@@ -175,6 +246,12 @@ bash scripts/build.sh 3.2.1
 运行时生成的源副本、指纹、清单、日志和策略 XML 不提交到仓库。
 
 ## 当前版本
+
+### v4.0.0 · versionCode 40000（未发布）
+
+- 改名为“ColorOS 音乐增强”，ID 改为 `coloros_music_enhance`，自动从旧 ID 搬走设置并卸载旧版
+- 接管杜比模块 1.5.6 的 88.2 kHz 直通和切歌让位，加上开机失败自动停用
+- 支持 KernelSU 在线更新
 
 ### v3.2.1 · versionCode 30201
 
@@ -221,7 +298,9 @@ bash scripts/build.sh 3.2.1
 
 ## English
 
-ColorOS Audio Policy Patcher Enhancer is a systemless audio-policy module requiring the NoMount metamodule. It clones existing OEM entries for configured apps, independently patches system and online Multimedia/MetaAudio XML, preserves versions and original policies, and leaves ROM arbitration unchanged. Inputs are checked at boot; there is no background hot reload.
+ColorOS Audio Policy Patcher Enhancer (module name “ColorOS 音乐增强”, formerly “Salt Music音频增强”) is a systemless music module requiring the NoMount metamodule. It does two independent things: gives the music apps you choose the system's own music effect policies, and lets players that request direct output go direct from 88.2 kHz (currently one PJZ110 build only, see [88.2 kHz direct output](#882-khz-direct-output)).
+
+The policy part clones existing OEM entries for configured apps, independently patches system and online Multimedia/MetaAudio XML, preserves versions and original policies, and leaves ROM arbitration unchanged. Inputs are checked at boot; there is no background hot reload.
 
 ## Features
 
@@ -233,12 +312,15 @@ ColorOS Audio Policy Patcher Enhancer is a systemless audio-policy module requir
 - Shares package parsing, XML structure/version checks and template cloning; validates the cache against source, configuration, engine and output hashes
 - Prepares all targets before registering NoMount rules, without delivering stale output after failure
 - Publishes system policy files in the standard module tree and registers online `/data` files explicitly through NoMount; creates no real policy mounts
+- Direct output from 88.2 kHz, kept when one player changes sample rate between tracks; can be switched off in `config.conf` and is skipped on unsupported builds without affecting the policies
+- Carries `updateJson`, so KernelSU offers new versions
 
 ## Compatibility and validation scope
 
 - Retains the original target of ColorOS 15 or newer, subject to the device's OEM policy structure
 - Version 3.2.1 passed cold-start checks on a specific PJZ110 running ColorOS 17 / Android 17; Salt playback logs show MetaAudio spatial processing (`IsSpat(Y)`), active Spatializer and Relative World head tracking. This does not establish compatibility on every ColorOS 15–17 device.
 - Requires an enabled NoMount metamodule and a successful `/data/adb/modules/nomount/bin/nm version` check. KernelSU + NoMount is the verified configuration; APatch + NoMount is not fully verified, and traditional Magisk mounting is no longer supported.
+- The 88.2 kHz part only accepts the two audio policy libraries of PJZ110 ColorOS 17.0.2.300 (checked by SHA-256). Elsewhere only the policy part is active.
 
 Policy layouts can vary between devices and ColorOS releases. Keep a working recovery path before installation. Missing sources, damaged XML, failed structure/version checks and missing usable templates are reported as failures. MetaAudio does not invent default entries when a template is unavailable.
 
@@ -250,7 +332,11 @@ Manager status confirms NoMount rule, file-view and package-configuration checks
 2. Enable NoMount and reboot first, then install through KernelSU (or APatch, pending acceptance).
 3. Reboot and review the current boot log and check results.
 
-This README describes the v3.2.1 source and validation scope. The installable ZIP and complete bilingual release notes are available in the [GitHub Release](https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/releases/tag/v3.2.1).
+### Upgrading from Salt Music音频增强 (3.2.1 and older)
+
+Version 4.0.0 changes the module ID from `SaltMusicEnhance` to `coloros_music_enhance`, so managers treat it as another module. Just install it; do not uninstall the old one first. The installer takes over `packages.txt` and the original policy copies and, once it has succeeded, marks the old module for removal at the next reboot. A failed installation leaves the old module as it was. Versions up to 3.2.1 have no online update, so this one must be installed by hand.
+
+Complete bilingual release notes are in [CHANGELOG.md](CHANGELOG.md).
 
 A fresh installation defaults to Salt Music:
 
@@ -265,7 +351,7 @@ Installation leaves the currently installed module untouched. Existing mounts or
 After installation, edit:
 
 ```text
-/data/adb/modules/SaltMusicEnhance/packages.txt
+/data/adb/modules/coloros_music_enhance/packages.txt
 ```
 
 Use one complete Android package name per line, rather than application display names or comma-separated lists. Blank lines and full-line comments beginning with `#` are ignored:
@@ -300,6 +386,21 @@ Each target has an independent `<id>` with `.policy_state/<id>.source.xml`, `.po
 
 OTA, cloud and package changes are checked at the next boot. Diagnostics verify exact NoMount mappings, content hashes, absence of residual file mounts and consumer views. Reboot after disabling or uninstalling. Do not use only the metamodule WebUI hot toggle: its scanner does not manage this module's online rules.
 
+## 88.2 kHz direct output
+
+When a player requests direct output (for example Direct PCM in Salt Player), the stock system only grants it from 96 kHz; 88.2 kHz is resampled to 48 kHz by the mixer. This part lowers the threshold to 88.2 kHz.
+
+- On by default. Set `DIRECT_88K=0` in `config.conf` and reboot to turn it off; upgrades keep the setting.
+- 44.1 / 48 kHz still use the mixer, and players that request neither direct output nor offload are unaffected.
+- Direct output bypasses Dolby and the phone's own effects, exactly like the stock 96 kHz path.
+- It used to live in the [Dolby module](https://github.com/Andrea-lyz/dolby-pjz110-fix) 1.5.6. While that version is installed it keeps providing the same files; this module recognises them, adds nothing, and the switch in the Dolby module applies. The first installation takes over that switch.
+
+`common/direct.sh` runs at post-mount, before audioserver starts. It checks the SHA-256 of both libraries, patches copies of the phone's own files, checks the result and delivers both or neither through NoMount rules. The patched instructions are listed in the Chinese section above. System files are never modified; disabling the switch or the module and rebooting restores the stock behaviour.
+
+It backs out on its own: two consecutive unfinished boots disable it until the module is reinstalled or the switch is turned off for one boot; an audioserver that keeps restarting gets the stock files back immediately; rules from other modules on these files are left alone and reported as a conflict.
+
+After a system update that changes either library the status reads `不支持此系统版本` (unsupported build) and the stock 96 kHz threshold applies.
+
 ## Logs and checks
 
 The Android 17 report identifies three real mounts backed by this module's `policy/*.xml`. Version 3.2.1 removes both early mounts and Atlas namespace repair, deletes `skip_mount` and uses NoMount VFS delivery. Backend failure is explicit; there is no real-mount fallback.
@@ -309,8 +410,8 @@ Successful rule, configuration and process-view checks show `策略已就绪` (p
 In a root shell on the device, inspect:
 
 ```sh
-MODDIR=/data/adb/modules/SaltMusicEnhance
-cat "$MODDIR/saltmusic.log"
+MODDIR=/data/adb/modules/coloros_music_enhance
+cat "$MODDIR/enhance.log"
 cat "$MODDIR/.policy_state/manifest"
 cat "$MODDIR/.policy_state/errors"
 cat "$MODDIR/packages.txt"
@@ -338,18 +439,21 @@ python3 tests/test_policy.py
 python3 tests/test_nomount.py
 python3 tests/test_atlas.py
 python3 tests/test_atlas_watch.py
-bash scripts/build.sh 3.2.1
+python3 tests/test_direct.py
+bash scripts/build.sh 4.0.0
 ```
 
-`tests/test_policy.py` supports synthetic policy cases and optional locally saved device XML. Local regression checks validate generation logic and do not replace device acceptance with the module enabled.
+`tests/test_policy.py` supports synthetic policy cases and optional locally saved device XML. Local regression checks validate generation logic and do not replace device acceptance with the module enabled. `tests/test_direct.py` checks the 88.2 kHz part and migration against synthetic libraries; the stock ones cannot be published, so their hashes are only checked when `DIRECT_STOCK_DIR` points at them.
 
-The output is `dist/ColorOS-Audio-Policy-Patcher-Enhancer-v3.2.1.zip`, with `version=3.2.1` and `versionCode=30201`. Only runtime files are packaged; `skip_mount`, generated delivery trees, documentation, tests and local diagnostics are excluded.
+The output is `dist/ColorOS-Audio-Policy-Patcher-Enhancer-v4.0.0.zip`, with `version=4.0.0` and `versionCode=40000`. Only runtime files are packaged; `skip_mount`, generated delivery trees, documentation, tests and local diagnostics are excluded.
 
 ## Manual release workflow
 
-The repository provides a manual **Build and Release** workflow. In GitHub **Actions**, select it, choose **Run workflow**, and explicitly enter the intended version, for example `3.2.1`.
+The repository provides a manual **Build and Release** workflow. In GitHub **Actions**, select it, choose **Run workflow**, and explicitly enter the intended version, for example `4.0.0`.
 
 The workflow validates the version, sets `module.prop` in the ZIP, runs regressions and checks the archive, then extracts that version's bilingual notes from `CHANGELOG.md` and creates or updates the Release and its asset.
+
+`updateJson` in `module.prop` points at `update.json` in the latest Release. The workflow generates it with `tools/update_json.py` and uploads the notes as `changelog.md`. KernelSU only offers an update when `versionCode` is higher than the installed one.
 
 ## Directory layout
 
@@ -361,11 +465,15 @@ Source tree:
 ├── common/
 │   ├── policy.sh              # Shared configuration, targets, cache and patch flow
 │   ├── nomount.sh             # NoMount API, source protection and delivery
+│   ├── direct.sh              # Direct output from 88.2 kHz
 │   ├── policy_xml.awk         # XML structure/version checks and template cloning
 │   ├── patch_multimedia.sh    # Multimedia entry point
 │   └── patch_meta_audio.sh    # MetaAudio entry point
 ├── scripts/build.sh           # Shared local/CI runtime allowlist packaging
 ├── tests/test_policy.py       # Synthetic and optional local device XML regression
+├── tests/test_direct.py       # Direct output and migration tests
+├── tools/update_json.py       # update.json for online updates
+├── config.conf                # 88.2 kHz direct switch
 ├── customize.sh               # Installation/upgrade and package-list preservation
 ├── post-fs-data.sh            # Clear previous delivery files and mark this boot
 ├── post-mount.sh              # Prepare and deliver after NoMount initialization
@@ -377,14 +485,18 @@ Source tree:
 Device runtime layout:
 
 ```text
-/data/adb/modules/SaltMusicEnhance/
+/data/adb/modules/coloros_music_enhance/
 ├── packages.txt
-├── saltmusic.log
+├── config.conf
+├── enhance.log
 ├── .policy_state/
 │   ├── manifest               # Current boot target manifest
 │   ├── errors                 # Unavailable, failed or deferred targets
 │   ├── <id>.source.xml        # Clean source copy for this target
-│   └── <id>.fingerprint       # Source/configuration/engine and output hashes
+│   ├── <id>.fingerprint       # Source/configuration/engine and output hashes
+│   ├── direct                 # 88.2 kHz direct result of this boot
+│   └── direct.try             # Boots not confirmed as finished
+├── direct/                    # Patched copies of the two audio policy libraries
 └── policy/
     └── <id>.xml               # Patched XML for this target
 ```
@@ -392,6 +504,12 @@ Device runtime layout:
 Generated source copies, fingerprints, manifests, logs and policy XML files are not committed to the repository.
 
 ## Current version
+
+### v4.0.0 · versionCode 40000 (unreleased)
+
+- Renamed to “ColorOS 音乐增强” with the ID `coloros_music_enhance`; takes over the settings of the old ID and retires it
+- Takes over 88.2 kHz direct output and same-session handover from Dolby module 1.5.6, with automatic back-out after failed boots
+- Supports KernelSU online updates
 
 ### v3.2.1 · versionCode 30201
 

@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version without the v prefix (for example 3.2.1)
+        description: Release version without the v prefix (for example 4.0.0)
         required: true
-        default: 3.2.1
+        default: 4.0.0
         type: string
 
 permissions:
@@ -21,12 +21,9 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v6
 
-      - name: Test policy preparation and XML generation
+      - name: Run tests
         run: |
-          python3 tests/test_policy.py
-          python3 tests/test_nomount.py
-          python3 tests/test_atlas.py
-          python3 tests/test_atlas_watch.py
+          for t in tests/test_*.py; do python3 "$t"; done
 
       - name: Build and verify module ZIP
         id: build
@@ -44,7 +41,7 @@ jobs:
           RELEASE_VERSION: ${{ inputs.version }}
         run: |
           version="${RELEASE_VERSION#v}"
-          notes="$RUNNER_TEMP/release-notes.md"
+          notes="$RUNNER_TEMP/release/changelog.md"
           awk -v version="v$version" '
             $0 == "## " version { capture=1; found=1; next }
             capture && /^## v[0-9]+\.[0-9]+\.[0-9]+$/ { exit }
@@ -53,6 +50,11 @@ jobs:
           ' CHANGELOG.md > "$notes"
           test -s "$notes"
           echo "notes=$notes" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare KernelSU online update
+        env:
+          ASSET: ${{ steps.build.outputs.asset }}
+        run: python3 tools/update_json.py "$GITHUB_REPOSITORY" "$ASSET" "$RUNNER_TEMP/release"
 
       - name: Create or update GitHub Release
         env:
@@ -63,13 +65,14 @@ jobs:
         run: |
           version="${RELEASE_VERSION#v}"
           tag="v$version"
-          title="ColorOS Audio Policy Patcher Enhancer v$version"
+          title="ColorOS 音乐增强 v$version"
+          files=("$ASSET" "$RUNNER_TEMP/release/update.json" "$NOTES_FILE")
 
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$ASSET" --clobber
+            gh release upload "$tag" "${files[@]}" --clobber
             gh release edit "$tag" --title "$title" --notes-file "$NOTES_FILE"
           else
-            gh release create "$tag" "$ASSET" \
+            gh release create "$tag" "${files[@]}" \
               --target "$GITHUB_SHA" \
               --title "$title" \
               --notes-file "$NOTES_FILE"
