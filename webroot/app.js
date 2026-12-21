@@ -242,10 +242,10 @@ function appCard(app) {
   };
   explain();
   // Only with the experimental option: which songs go direct.
-  const rates = el('div', { className: 'field' }, el('span', { textContent: '哪些歌曲直通' }));
+  const rates = el('div', { className: 'field' }, el('span', { textContent: '扬声器上哪些歌曲直通' }));
   const drawRates = () => {
     rates.hidden = state.lab !== '1' || app.route === 'default';
-    rates.replaceChildren(rates.firstChild, segments('哪些歌曲直通', [['direct', '88.2 kHz 起'], ['all', '所有采样率']], app.route, route => {
+    rates.replaceChildren(rates.firstChild, segments('扬声器上哪些歌曲直通', [['direct', '88.2 kHz 起'], ['all', '所有采样率']], app.route, route => {
       app.route = route;
       save(ROUTE_SAVED);
     }));
@@ -315,8 +315,8 @@ function drawCommon() {
     change(['volume', value]);
   }));
   $('direct').checked = state.direct === '1';
-  $('scope').textContent = state.lab === '1' ? '杜比和多声道的歌曲始终照系统原样播放。耳机和蓝牙不受影响。'
-    : '杜比、多声道和 44.1 / 48 kHz 的歌曲始终照系统原样播放。耳机和蓝牙不受影响。';
+  $('scope').textContent = state.lab === '1' ? '杜比和多声道的歌曲始终照系统原样播放。有线耳机和蓝牙不受影响。'
+    : '杜比和多声道的歌曲、扬声器上 44.1 / 48 kHz 的歌曲始终照系统原样播放。有线耳机和蓝牙不受影响。';
 }
 
 function drawNow() {
