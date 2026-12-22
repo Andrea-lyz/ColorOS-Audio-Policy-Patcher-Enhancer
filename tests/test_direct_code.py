@@ -402,9 +402,22 @@ class GateTest(Emulated):
 
     def test_who_may_take_over_the_direct_output(self):
         uc, output, keep_open, close = self.uc, DATA + 0x100, 0x4F444, 0x4F590
-        for owner, asking, active, end, asked in ((5, 5, 1, close, 0), (5, 5, 0, close, 0),      # the next song of the same player
-                                                  (5, 6, 1, keep_open, 1), (5, 6, 0, close, 1), (0, 6, 0, close, 1)):
+        qq, tidal, clone = 10619, 10483, 99910619
+        for uids, owner, asking, active, end, asked in (
+                ({}, 5, 5, 1, close, 0), ({}, 5, 5, 0, close, 0),                       # the next song in the same session
+                ({}, 5, 6, 1, keep_open, 1), ({}, 5, 6, 0, close, 1), ({}, 0, 6, 0, close, 1),
+                ({225: qq, 233: qq}, 225, 233, 1, close, 0),                            # the next song in a new session
+                ({233: qq, 225: qq}, 225, 233, 0, close, 0),
+                ({225: qq, 233: qq}, 233, 225, 1, keep_open, 0),                        # the old song may not take it back,
+                ({225: qq, 233: qq}, 233, 225, 0, keep_open, 0),                        # even before the new one has started
+                ({225: qq, 233: tidal}, 225, 233, 1, keep_open, 1),                     # another app, or its clone
+                ({225: qq, 233: tidal}, 233, 225, 0, close, 1), ({225: qq, 233: clone}, 233, 225, 0, close, 1),
+                ({225: qq, 233: clone}, 225, 233, 1, keep_open, 1),
+                ({225: qq}, 225, 233, 1, keep_open, 1), ({233: qq}, 225, 233, 1, keep_open, 1),   # one of them unknown
+                ({}, 0, 233, 1, keep_open, 1),
+                ({i: tidal for i in range(1, 7)} | {225: qq, 233: qq}, 225, 233, 1, close, 0)):
             calls = []
+            uc.mem_write(CLIENTS, b"".join(struct.pack("<II", *item) for item in uids.items()).ljust(64, b"\0"))
 
             def is_active(uc, *_):
                 calls.append((uc.reg_read(r.UC_ARM64_REG_X0), uc.reg_read(r.UC_ARM64_REG_W1), uc.reg_read(r.UC_ARM64_REG_SP) % 16))
@@ -420,10 +433,10 @@ class GateTest(Emulated):
             keep.update({r.UC_ARM64_REG_X23: output, r.UC_ARM64_REG_X29: STACK + 0x9000, r.UC_ARM64_REG_SP: STACK + 0x8000})
             for reg, value in keep.items():
                 uc.reg_write(reg, value)
-            uc.emu_start(tool.TAKEOVER, 0, count=60)
+            uc.emu_start(tool.TAKEOVER, 0, count=150)
             uc.hook_del(hook)
             uc.hook_del(stop)
-            self.assertEqual((uc.reg_read(r.UC_ARM64_REG_PC), calls), (end, [(output, 0, 0)] * asked), (owner, asking, active))
+            self.assertEqual((uc.reg_read(r.UC_ARM64_REG_PC), calls), (end, [(output, 0, 0)] * asked), (uids, owner, asking, active))
             for reg, value in keep.items():
                 self.assertEqual(uc.reg_read(reg), value)
 

@@ -1,5 +1,25 @@
 # 更新日志 | Changelog
 
+## v4.2.1
+
+发布日期 | Release date: 2026-12-22
+
+### 中文
+
+- **修复 QQ音乐一首直通、一首混音**：直通口只有一路。QQ音乐切歌时，新歌来申请直通，上一首往往还没完全退出，模块又没认出这是同一个播放器在切歌，新歌只好走混音。现在同一个应用的新歌直接接替上一首，每首都能直通。
+- 别的应用正在出声时，照样不会被抢走直通口；暂停的播放器照样让出来。
+- **从 4.2.0 升级**：设置都保留，重启后生效。
+- 已知限制：同一个应用一边放歌、一边再播放另一段声音（比如广告、试听）时，直通口可能被那段声音拿走，正在放的歌转到混音，一般切到下一首恢复。
+- 实机（2026-12-22，PJZ110 · ColorOS 17.0.2.300 · 扬声器，实验室功能打开）：连续切歌，QQ音乐 8 首、椒盐音乐 7 首、Tidal 6 首、网易云音乐 6 首全部直通；QQ音乐和网易云音乐自然接歌时，上一首的结尾没有被截断。USB DAC 用同一套规则，这次没有重测；其他机型和系统版本没有测试。
+
+### English
+
+- **Fixed: QQ Music got direct output only on every other song.** There is one direct output. When QQ Music changes songs, the new song asks for it while the last one is still stopping, and the module did not recognise that both belong to the same player, so the new song was mixed. The next song of an app now takes the output over from the last, and every song gets direct output.
+- An app that is audible still keeps the output from other apps, and a paused player still gives it up.
+- **Updating from 4.2.0**: all settings are kept; reboot to apply.
+- Known limit: when an app plays a second sound over its own song, such as an ad or a preview, that sound may take the direct output. The song is then mixed, usually until the next one.
+- Verified on 2026-12-22 (PJZ110, ColorOS 17.0.2.300, speaker, experimental switch on) by skipping through songs: 8 in QQ Music, 7 in Salt Player, 6 in Tidal and 6 in NetEase Cloud Music all got direct output, and the end of a song was not cut off when QQ Music or NetEase moved on by itself. USB DACs follow the same rule but were not tested again; other phones and system versions have not been tested.
+
 ## v4.2.0
 
 发布日期 | Release date: 2026-12-22

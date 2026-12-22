@@ -68,7 +68,7 @@ COMMENTS = {
     ROUTE: "0x4b048: blr x9 -> bl 0xd7384 (asking for an output once the device is known)",
     EFFECTS: "0x815c4: blr x8 -> bl 0xd7388 (the effects code looks at the request)",
     OPEN: "0x4f308: ldr w8,[x22] -> bl 0xd738c (the rate check while effects are on)",
-    TAKEOVER: "0x4f538: close the open direct output if it is the same session or silent (bl 0xd7390)",
+    TAKEOVER: "0x4f538: close the open direct output if it holds the player's previous song or is silent (bl 0xd7390)",
     HOOK: "0xb553c: fmov s0,s8 -> bl 0xd7380 (the volume in dB on its way to the output)",
     CAVE: "0xd7380: the added code, see tools/direct.S",
     SEGMENT + 0x20: "Executable segment up to the end of its page, to cover the added code",
