@@ -225,6 +225,8 @@ function pinPlaying() {
 // Players such as Tidal keep one output for songs of the same format that follow each other.
 const ROUTE_SAVED = '已保存，手动切歌后生效';
 
+const TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.500h6V7M6.500 7l.8 12.500h9.400L17.500 7M10.200 11v5M13.800 11v5"/></svg>';
+
 function appCard(app) {
   const summary = el('p', { className: 'note' });
   const summarise = () => {
@@ -262,7 +264,7 @@ function appCard(app) {
       change(['remove', app.name], `已移除 ${label(app.name)}`);
     },
   });
-  remove.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.500h6V7M6.500 7l.8 12.500h9.400L17.500 7M10.200 11v5M13.800 11v5"/></svg>移除播放器';
+  remove.innerHTML = `${TRASH}移除播放器`;
   const body = el('div', {},
     el('div', { className: 'field' }, el('span', { textContent: '走法' }),
       segments('走法', [['default', '默认'], ['direct', '直通']], app.route === 'default' ? 'default' : 'direct', route => {
@@ -344,7 +346,7 @@ function drawNow() {
 
 // ---- system effects ----
 const MODELS = {
-  heytap: ['com.heytap.music', '音乐', 'ColorOS 自带的音乐应用。照 QQ 音乐来时遇到定时关闭失效、没放完就跳下一首，可以换成它试试。'],
+  heytap: ['com.heytap.music', '音乐', '系统自带的音乐播放器。'],
   qqmusic: ['com.tencent.qqmusic', 'QQ音乐', '默认，以前的版本一直用它。'],
   netease: ['com.netease.cloudmusic', '网易云音乐', '它还在系统的强制混音名单里，可能影响直通。'],
 };
@@ -380,7 +382,7 @@ function drawEffect() {
   $('policy-apps').replaceChildren(...state.policy.flatMap(name => [el('div', { className: 'item' }, icon(name),
     el('span', {}, el('b', { textContent: label(name) }), el('small', { textContent: name })),
     el('button', {
-      className: 'remove', type: 'button', textContent: '移除', 'aria-label': `移除 ${label(name)}`,
+      className: 'remove', type: 'button', innerHTML: TRASH, 'aria-label': `移除 ${label(name)}`,
       onclick() {
         if (state.policy.length === 1) { toast('至少要留一个应用'); return; }
         policyChange(['policy', 'remove', name]);
@@ -424,7 +426,7 @@ function drawAbout() {
 }
 
 function draw() {
-  $('status').textContent = (state.status || '').replace(/^88\.2k直通/, '88.2 kHz 直通');
+  $('status').textContent = state.status || '';
   $('dot').className = working() ? 'good' : state.record === 'off' ? '' : 'bad';
   drawApps();
   drawCommon();

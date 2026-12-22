@@ -210,7 +210,7 @@ class DirectTests(Base):
             self.assertEqual((self.root / target.lstrip("/")).read_bytes(), self.stock[target])
         self.assertIn(XML, self.rules())
         self.assertTrue((self.state / "complete").exists())
-        self.assertEqual(self.status(), "88.2k直通已生效，音量自动补偿")
+        self.assertEqual(self.status(), "直通已生效，音量自动补偿")
         # a damaged copy is rebuilt from the stock file on the next boot
         (self.api / "rules").unlink()
         (self.mod / "direct" / EXT.rsplit("/", 1)[1]).write_bytes(b"damaged")
@@ -223,7 +223,7 @@ class DirectTests(Base):
         self.assertEqual(self.record()[1], "off")
         self.assertNotIn(EXT, self.rules())
         self.assertIn(XML, self.rules())
-        self.assertEqual(self.status(), "88.2k直通已关")
+        self.assertEqual(self.status(), "直通已关")
 
     def test_old_dolby_module_keeps_providing_the_same_files(self):
         lines = []
@@ -236,11 +236,11 @@ class DirectTests(Base):
         self.start()
         self.assertEqual(self.record()[1], "external")
         self.assertFalse([c for c in self.calls() if "lib64" in c])
-        self.assertEqual(self.status(), "88.2k直通由旧版杜比模块提供")
+        self.assertEqual(self.status(), "直通由旧版杜比模块提供")
         # turning it off here cannot turn it off there, so the status must not claim so
         self.setting(0)
         self.start()
-        self.assertEqual(self.status(), "88.2k直通由旧版杜比模块提供")
+        self.assertEqual(self.status(), "直通由旧版杜比模块提供")
         self.assertEqual(len([t for t in self.rules() if "lib64" in t]), 2)
 
     def props(self):
@@ -257,7 +257,7 @@ class DirectTests(Base):
         (self.state / "direct.try").unlink(missing_ok=True)
         self.start()
         self.assertEqual(self.record()[1], "active")
-        return self.props(), self.status().removeprefix("88.2k直通已生效")
+        return self.props(), self.status().removeprefix("直通已生效")
 
     def test_volume_setting(self):
         auto = "，音量自动补偿"
@@ -354,7 +354,7 @@ class DirectTests(Base):
         (self.api / "audio").write_text("999\n")
         lines = self.web("state", dump=self.DIRECT_DUMP).splitlines()
         version = re.search(r"^version=.*", (ROOT / "module.prop").read_text(encoding="utf-8"), re.M).group()
-        for line in (version, "record=active", "status=88.2k直通已生效，音量自动补偿", "direct=1", "volume=0", "tidal=off",
+        for line in (version, "record=active", "status=直通已生效，音量自动补偿", "direct=1", "volume=0", "tidal=off",
                      "app|com.example.one|direct|-3|10101", "app|com.gone|default|off|",
                      "play|10101|direct_pcm_out|PCM_FLOAT|96000|-19.300|{SPEAKER}"):
             self.assertIn(line, lines)
@@ -580,7 +580,7 @@ class DirectTests(Base):
         self.start()
         self.assertEqual(self.record()[1], "unsupported")
         self.assertEqual(list(self.rules()), [XML])
-        self.assertEqual(self.status(), "88.2k直通不支持此系统版本")
+        self.assertEqual(self.status(), "直通不支持此系统版本")
 
     def test_foreign_rule_or_mount_is_left_alone(self):
         (self.work / "foreign").write_bytes(b"foreign")
@@ -597,7 +597,7 @@ class DirectTests(Base):
         self.shell(f"direct_apply {self.boot}")
         self.assertEqual(self.record()[1], "late")
         self.assertEqual(self.rules(), {})
-        self.assertEqual(self.status(), "88.2k直通重启后生效")
+        self.assertEqual(self.status(), "直通重启后生效")
 
     def test_partial_delivery_is_withdrawn(self):
         (self.api / "refuse").write_text(APM)
@@ -605,7 +605,7 @@ class DirectTests(Base):
         self.assertEqual(self.record()[1], "failed")
         self.assertEqual(list(self.rules()), [XML])
         self.assertFalse((self.state / "direct.try").exists())
-        self.assertEqual(self.status(), "88.2k直通未生效，请检查模块日志")
+        self.assertEqual(self.status(), "直通未生效，请检查模块日志")
 
     def test_policy_failure_does_not_stop_direct(self):
         self.system(XML, b"<broken")
@@ -630,7 +630,7 @@ class DirectTests(Base):
         self.assertEqual((self.state / "direct.try").read_text(), "1\n")
         self.confirm(999)
         self.assertFalse((self.state / "direct.try").exists())
-        self.assertEqual(self.status(), "88.2k直通已生效，音量自动补偿")
+        self.assertEqual(self.status(), "直通已生效，音量自动补偿")
 
     def test_one_audioserver_restart_is_tolerated(self):
         self.start()
@@ -649,7 +649,7 @@ class DirectTests(Base):
 
     def test_record_from_another_boot_is_not_reported(self):
         self.start()
-        self.assertEqual(self.shell("direct_status other-boot").stdout.decode().strip(), "88.2k直通重启后生效")
+        self.assertEqual(self.shell("direct_status other-boot").stdout.decode().strip(), "直通重启后生效")
 
     def test_service_writes_both_states_and_warns_about_the_old_module(self):
         self.start()
@@ -664,7 +664,7 @@ class DirectTests(Base):
             self.assertEqual(result.returncode, 0, result.stderr)
             return (self.mod / "module.prop").read_text()
         text = prop()
-        self.assertIn("状态: 策略已就绪；88.2k直通已生效，音量自动补偿\n", text)
+        self.assertIn("状态: 策略已就绪；直通已生效，音量自动补偿\n", text)
         self.assertIn("\nupdateJson=https://", text)
         legacy = self.work / "modules/SaltMusicEnhance"
         legacy.mkdir()
@@ -681,7 +681,7 @@ class DirectTests(Base):
         for _ in range(100):
             if "已停用" in (self.mod / "module.prop").read_text(): break
             time.sleep(0.1)
-        self.assertIn("88.2k直通因开机异常已停用", (self.mod / "module.prop").read_text())
+        self.assertIn("直通因开机异常已停用", (self.mod / "module.prop").read_text())
         self.assertNotIn(EXT, self.rules())
 
     @unittest.skipUnless(os.environ.get("DIRECT_STOCK_DIR"), "real stock libraries not available")
@@ -853,7 +853,7 @@ class InstallTests(Base):
 
     def test_unsupported_system_is_announced(self):
         self.system(EXT, b"other build")
-        self.assertIn("88.2kHz 直通不改，其他功能照常", self.install())
+        self.assertIn("直通功能不改，其他功能照常", self.install())
 
 
 if __name__ == "__main__":

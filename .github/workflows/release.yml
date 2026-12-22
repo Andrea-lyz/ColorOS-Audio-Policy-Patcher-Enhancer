@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version without the v prefix (for example 4.1.0)
+        description: Release version without the v prefix (for example 4.2.0)
         required: true
-        default: 4.1.0
+        default: 4.2.0
         type: string
 
 permissions:

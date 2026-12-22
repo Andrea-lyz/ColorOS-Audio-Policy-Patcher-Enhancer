@@ -1,5 +1,29 @@
 # 更新日志 | Changelog
 
+## v4.2.0
+
+发布日期 | Release date: 2026-12-22
+
+### 中文
+
+- **USB DAC 直通**：在“直通”页选了“直通”的播放器，接 USB DAC 或 USB 耳机时也走直通。双声道歌曲 44.1 kHz 起，按歌曲原来的采样率输出，不经过混音、杜比和系统音效，不需要打开实验室功能。以前像 Tidal 这样自己不申请直通的播放器，接 DAC 时会走混音。
+- **高精度重采样**：没走直通的歌，采样率和输出不同时要由系统转换一次，例如扬声器上 44.1 kHz 转 48 kHz、蓝牙上 48 kHz 转 192 kHz。现在用更精细的滤波，转换带来的失真更小。能测出来，但多半听不出来；蓝牙上 44.1 kHz 转 192 kHz 改善很小。默认打开，可在“直通 → 通用设置”里关，手动切歌后生效，不用重启。
+- 扬声器直通的规则和音量补偿不变；蓝牙和有线耳机仍然没有直通。
+- 模块页面：状态不再写“88.2k”，底栏离手势条更近，移除应用改用垃圾桶图标，模板说明更短。
+- **从 4.1.0 升级**：设置都保留。已经选了“直通”的播放器，接 USB DAC 时会自动开始走直通。
+- 已知限制：手机音量没开满时，USB DAC 直通的声音会先由手机调小，不是逐比特输出。
+- 实机（2026-12-22，PJZ110 · ColorOS 17.0.2.300）：Meizu HiFi DAC 上用 Tidal 播放 44.1 / 48 / 96 kHz、用椒盐音乐播放 44.1 kHz 都是直通，DAC 时钟与歌曲一致；扬声器上 Tidal 48 kHz（实验室功能）照常直通；高精度重采样在扬声器和蓝牙（LHDC V5，192 kHz）上都确认生效。其他 DAC、88.2 kHz 和 96 kHz 以上的 USB 直通、其他机型和系统版本没有测试。
+
+### English
+
+- **Direct output on USB DACs.** Players set to 直通 on the 直通 page now get direct output on a USB DAC or USB headset as well: stereo songs from 44.1 kHz play at their own sample rate, without the mixer, Dolby or system effects, and without the experimental switch. Until now, players that do not ask for direct output themselves, such as Tidal, went through the mixer on a DAC.
+- **High-precision resampling.** Songs without direct output are converted by the system when their sample rate differs from the output, for example 44.1 to 48 kHz on the speaker or 48 to 192 kHz on Bluetooth. That conversion now uses a finer filter with less distortion. You can measure the difference, but you will most likely not hear it, and 44.1 to 192 kHz on Bluetooth hardly changes. It is on by default; the switch 高精度重采样 is under 通用设置 on the 直通 page and applies after skipping to another track, without a reboot.
+- The rules and volume compensation for direct output on the speaker are unchanged. Bluetooth and wired headphones still have no direct output.
+- Module page: the status no longer mentions 88.2k, the bottom bar sits closer to the gesture handle, removing an app is a bin icon and the template notes are shorter.
+- **Updating from 4.1.0**: all settings are kept. Players already set to 直通 start using direct output on USB DACs.
+- Known limit: below full phone volume, the phone turns the sound down before it reaches the USB DAC, so the output is not bit-perfect.
+- Verified on 2026-12-22 (PJZ110, ColorOS 17.0.2.300): with a Meizu HiFi DAC, Tidal at 44.1, 48 and 96 kHz and Salt Player at 44.1 kHz get direct output and the DAC clock follows the song; Tidal at 48 kHz still gets direct output on the speaker (experimental switch); high-precision resampling is in effect on the speaker and on Bluetooth (LHDC V5, 192 kHz). Other DACs, USB direct output at 88.2 kHz and above 96 kHz, and other phones or system versions have not been tested.
+
 ## v4.1.0
 
 发布日期 | Release date: 2026-12-21
