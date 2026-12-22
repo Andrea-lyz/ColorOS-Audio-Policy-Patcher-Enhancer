@@ -187,14 +187,32 @@ open_gate:
 
 // There is only one direct output. openDirectOutput has found it open at 0x4f538 (x23 = its descriptor):
 //     ldr w0, [sp, #0x44]; bl takeover; tbz w0, #0, <keep it>; b <close it>
-// It may be closed if it was opened for the same session w0, which is the player's previous song,
-// or if nothing plays through it: a paused player would otherwise block all others.
+// It may be closed if it holds the player's previous song: the same session w0, or an older one of the same app,
+// for players that take a new session for every song. The new song often asks while the old one is still stopping.
+// Sessions only count up. A song that lost the output asks again with its old session at once, often before the new
+// song has started: it must not take the output back, silent or not, or creating the new song's track fails.
+// For other apps it may be closed if nothing plays through it: a paused player would otherwise block all others.
 takeover:
     ldr     w8, [x23, #0x1ec]
     cmp     w8, w0
-    mov     w0, #1
-    b.eq    1f
-    paciasp
+    b.eq    4f
+    adr     x9, code + CLIENTS - BASE
+    mov     w10, #SLOTS
+    mov     w11, #-1                        // uid of the old session, not known yet
+    mov     w12, #-2                        // uid of the new session, not known yet
+2:  ldp     w13, w14, [x9], #8
+    cmp     w13, w8
+    csel    w11, w14, w11, eq
+    cmp     w13, w0
+    csel    w12, w14, w12, eq
+    subs    w10, w10, #1
+    b.ne    2b
+    cmp     w11, w12
+    b.ne    3f
+    cmp     w8, w0                          // the same app
+    cset    w0, lt
+    ret
+3:  paciasp
     stp     x29, x30, [sp, #-16]!
     mov     x29, sp
     mov     x0, x23
@@ -204,7 +222,9 @@ takeover:
     autiasp
     and     w0, w0, #1
     eor     w0, w0, #1
-1:  ret
+    ret
+4:  mov     w0, #1
+    ret
 
 // Note that session w2 belongs to uid w11. Only x10 and x12-x15 change.
 // The policy manager holds its lock here and in checkAndSetVolume.

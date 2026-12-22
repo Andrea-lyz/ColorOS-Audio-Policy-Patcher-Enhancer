@@ -16,7 +16,7 @@
 - 88.2 kHz 及以上的歌在扬声器上不再转成 48 kHz 走混音；系统原本 96 kHz 起才行
 - 每个播放器单独选“默认”或“直通”，不会影响其他应用
 - 直通没有杜比和系统音效抬音量，所以按音量档位自动补偿，可以统一调，也可以每个播放器单独调
-- 切歌换采样率时直通不断；暂停的播放器会让出直通口
+- 连续切歌、换采样率时直通不断；暂停的播放器会让出直通口
 - Tidal 24 位输出开关
 - 实验室功能：选中的播放器 44.1 / 48 kHz 也直通，默认关
 
@@ -77,7 +77,7 @@
 - 直通的声音不经过杜比和系统音效，这是直通本来的样子。想要杜比的播放器选“默认”。
 - 杜比、多声道、硬件解码、游戏和通知声始终照系统原样；有线耳机和蓝牙不会被改成直通。
 - 接 USB DAC 时，直通按歌曲原来的采样率送出，不加音量补偿，也没有杜比和系统音效。
-- 直通口只有一路。占着它的播放器暂停后，会让给正在播放的那个；还在出声的不会被抢，后来的走混音。
+- 直通口只有一路。同一个播放器切歌时，新歌接替上一首；占着它的播放器暂停后，会让给正在播放的那个；还在出声的不会被别的应用抢走，后来的走混音。
 - 应用分身和本体共用一份设置。
 
 ### 实验室功能：44.1 / 48 kHz 也直通
@@ -198,21 +198,21 @@ OTA、云控文件更新和包名修改均在下次开机检查并重建。`serv
 | `/system_ext/lib64/libaudiopolicyextimpl.so` | `handlePcmDirectOutputEffects` | `0x4c9a4` | `cmp w8,#0x176` | `#0x157` | 低于门槛的直通 / offload 请求被改成 deep buffer（走混音，好让手机自带音乐音效作用上） |
 | `/system/lib64/libaudiopolicymanagerdefault.so` | `openDirectOutput` | `0x4f310` | `cmp w8,#0x177` | `#0x158` | 有“不能 offload 的音效”（手机自带的 OplusAudioX）开着就不给直通，OPLUS 只豁免 96k 起；从 44.1k 切到 88.2k 时上一首还在混音上，它就开着 |
 | 同上 | `openDirectOutput` | `0x4f2b0` | `b.ne` | `b` | 直通口满了时，OPLUS 对 `direct_pcm_out` 直接拒绝；改成和 AOSP 一样让旧的那一路让位 |
-| 同上 | `openDirectOutput` | `0x4f538` | 只打 ALOGV 日志 | `bl 0xd7390` | 旧输出口的会话号（`+0x1ec`）和新请求相同，或者没在出声，才关掉它；否则照原样退回混音 |
+| 同上 | `openDirectOutput` | `0x4f538` | 只打 ALOGV 日志 | `bl 0xd7390` | 旧输出口的会话号（`+0x1ec`）和新请求相同、或是同一应用更早的会话，或者属于别的应用而且没在出声，才关掉它；否则照原样退回混音 |
 | 同上 | `openDirectOutput` | `0x4f308` | `ldr w8,[x22]` | `bl 0xd738c` | 上面第二道门槛读采样率的地方；选了“所有采样率”的播放器报成 88.2k |
 | 同上 | `getOutputForDevices` | `0x815c4` | `blr x8` | `bl 0xd7388` | 第一道门槛由这里调用；同样只对选了“所有采样率”的播放器报成 88.2k |
 | 同上 | `checkAndSetVolume` | `0xb553c` | `fmov s0,s8` | `bl 0xd7380` | 把算好的 dB 交给输出之前，先过一遍补偿 |
 | 同上 | `getOutputForAttrInt` | `0x4b048` | `blr x9` | `bl 0xd7384` | 设备已选好、正要找输出口时，看应用要不要直通 |
-| 同上 | 代码段末尾的空位 | `0xd7380` | 全 0 | 1040 字节代码 | 选走法、让位和音量补偿，源码在 `tools/direct.S` |
+| 同上 | 代码段末尾的空位 | `0xd7380` | 全 0 | 1140 字节代码 | 选走法、让位和音量补偿，源码在 `tools/direct.S` |
 | 同上 | 程序头 | `0xd0` | `0xa9380` | `0xaa000` | 把可执行段延到页尾，盖住新加的代码 |
 
 两处门槛按 `采样率 >> 8` 比较，改完都是 88064：88.2k 和 96k 一样，44.1k / 48k 不变。实验室功能不动这两个数，只在替选中的播放器申请的那一刻把采样率报成 88.2k，真正播放的格式不变。系统给网络通话的标志（`0x8001`）本来就不受这两道门槛管，改前改后结果一样。
 
 **怎样认出应用**：每个应用的设置写成属性 `debug.cme.app.<应用 id>`。选输出口时知道 uid，顺手记下“会话号 → uid”；算音量时从输出描述（`+0x1ec`）拿到会话号，再对回 uid。
 
-**直通口怎样让位**：直通口只有 1 路，DSP 也只有一路 PCM offload 的处理图。椒盐每首歌用同一个会话号，切歌时旧的直通口还没关，新歌就开不出直通，只能整首走混音。让同会话的旧口让位，新歌从头就直通。别的应用来要时，占着的那个没在出声（例如暂停了）才让；正在出声的不让，后来的退回混音。被收走的播放器继续播放时会重新申请（椒盐、Tidal 都试过）。把 `direct_pcm_out` 的 `maxOpenCount` 改成 2 试过：DSP 建不出第二路，新歌开头约 0.3 秒没声音，已放弃。
+**直通口怎样让位**：直通口只有 1 路，DSP 也只有一路 PCM offload 的处理图。椒盐每首歌用同一个会话号，切歌时旧的直通口还没关，新歌就开不出直通，只能整首走混音。让同会话的旧口让位，新歌从头就直通。QQ音乐每首歌换一个新会话号，只认同会话时会一首直通、一首混音，所以同一个应用里更早的会话也让位。会话号只增不减，被收走的旧歌会马上再来申请，这时新歌往往还没出声；同一个应用里旧的一律抢不回新的，否则新歌的音轨会建立失败（实测 QQ音乐要重试一次）。别的应用来要时，占着的那个没在出声（例如暂停了）才让；正在出声的不让，后来的退回混音。被收走的播放器继续播放时会重新申请（椒盐、Tidal 都试过）。把 `direct_pcm_out` 的 `maxOpenCount` 改成 2 试过：DSP 建不出第二路，新歌开头约 0.3 秒没声音，已放弃。
 
-**已知**：一首歌自然放完、下一首采样率不同时，上一首缓冲里没放完的部分（不到 0.3 秒）可能被截掉，没实测。
+**已知**：一首歌自然放完、下一首采样率不同时，上一首缓冲里没放完的部分（不到 0.3 秒）可能被截掉，没实测。同一个应用用两个会话号固定的播放器轮流放歌时，会话号较小的那个可能拿不到直通，退回混音；没见到这样的播放器。
 
 ### 怎样生效和退回
 
@@ -334,7 +334,7 @@ dumpsys media.audio_flinger | grep -E '^Output thread|Sample rate:'
 | `0x815c4` | `getOutputForDevices` | 调用系统扩展 `forceOutputForMusicEffects` 的 `blr x8`，`x6` 是音频格式 |
 | `0x4b048` | `getOutputForAttrInt` | 调用 `getOutputForDevices` 的 `blr x9`，参数依次是设备集合、会话号、attributes、config、flags |
 | `0xb553c` | `checkAndSetVolume` | 把 dB 交给 `outputDesc->setVolume`（虚表 `+0x60`）之前的 `fmov s0,s8` |
-| `0xd7380` | 代码段末尾 | `.plt` 之后到页尾的空白，要全是 0 并放得下新增代码（现在 1040 字节） |
+| `0xd7380` | 代码段末尾 | `.plt` 之后到页尾的空白，要全是 0 并放得下新增代码（现在 1140 字节） |
 | `0xd0` | 程序头 | 可执行段的 `FileSiz` / `MemSiz`，延到页尾 |
 
 新增代码还依赖下面这些，地址变了要一起改，**没变也要逐个核对**：
@@ -431,16 +431,16 @@ python3 tests/test_nomount.py
 python3 tests/test_atlas.py
 python3 tests/test_atlas_watch.py
 python3 tests/test_direct.py
-bash scripts/build.sh 4.2.0
+bash scripts/build.sh 4.2.1
 ```
 
 `tests/test_policy.py` 支持合成策略用例及可选的本地设备 XML 回归；本地回归用于检查生成逻辑，不能替代启用模块后的设备验收。`tests/test_direct.py` 用仿造的库检查 88.2 kHz 直通、设置页面的后台和安装搬家；原厂库不能公开，`DIRECT_STOCK_DIR` 指向它们时才核对真实校验值。`tests/test_direct_code.py` 用 unicorn 模拟器逐条执行加进库里的机器码（没装 unicorn 就跳过）；设了 `NDK_BIN` 时还会核对脚本里的字节和源码编译结果一致。
 
-构建产物为 `dist/ColorOS-Audio-Policy-Patcher-Enhancer-v4.2.0.zip`，对应 `version=4.2.0`、`versionCode=40200`。仅打包运行文件，不包含 `skip_mount`、生成的策略目录树、文档、测试和本地排查数据。
+构建产物为 `dist/ColorOS-Audio-Policy-Patcher-Enhancer-v4.2.1.zip`，对应 `version=4.2.1`、`versionCode=40201`。仅打包运行文件，不包含 `skip_mount`、生成的策略目录树、文档、测试和本地排查数据。
 
 ## 手动发布工作流
 
-仓库提供 **Build and Release** 手动工作流。在 GitHub **Actions** 页面选择该工作流，点击 **Run workflow**，显式填写待发布版本号，例如 `4.2.0`。
+仓库提供 **Build and Release** 手动工作流。在 GitHub **Actions** 页面选择该工作流，点击 **Run workflow**，显式填写待发布版本号，例如 `4.2.1`。
 
 工作流校验版本、设置 ZIP 内的 `module.prop`、运行回归并检查 ZIP，然后从 `CHANGELOG.md` 提取相应版本的中英文说明，创建或更新对应 Release 及其资产。
 
@@ -509,6 +509,10 @@ bash scripts/build.sh 4.2.0
 运行时生成的源副本、指纹、清单、日志和策略 XML 不提交到仓库。
 
 ## 当前版本
+
+### v4.2.1 · versionCode 40201
+
+- 修复 QQ音乐一首直通、一首混音：同一个应用切歌时，新歌直接接替上一首的直通口
 
 ### v4.2.0 · versionCode 40200
 
@@ -646,7 +650,7 @@ Installation leaves the module in use untouched; everything applies after a rebo
 - Direct output bypasses Dolby and the phone's effects by design. Leave players at 默认 if you want Dolby.
 - Dolby, multichannel, offload, games and notifications always take the stock path; wired headphones and Bluetooth are never rerouted.
 - On a USB DAC, direct output keeps the sample rate of the song, without volume compensation, Dolby or the phone's effects.
-- There is only one direct output. A paused player gives it up to the one that wants to play; one that is audible keeps it and the other is mixed.
+- There is only one direct output. Within one player the next song takes it over from the last. A paused player gives it up to the one that wants to play; one that is audible keeps it from other apps, which are mixed.
 - App clones share the setting of the original.
 
 ### Experimental: 44.1/48 kHz direct
@@ -813,7 +817,7 @@ Addresses are those of PJZ110 17.0.2.300. The first row is in `libaudiopolicyext
 | `0x815c4` | `getOutputForDevices` | `blr x8` that calls `forceOutputForMusicEffects` of the system extension; `x6` is the audio config |
 | `0x4b048` | `getOutputForAttrInt` | `blr x9` that calls `getOutputForDevices` with devices, session, attributes, config, flags |
 | `0xb553c` | `checkAndSetVolume` | `fmov s0,s8` before `outputDesc->setVolume` (vtable `+0x60`) |
-| `0xd7380` | End of the code segment | Free space after `.plt` up to the end of the page; must be all zero and hold the added code (1040 bytes now) |
+| `0xd7380` | End of the code segment | Free space after `.plt` up to the end of the page; must be all zero and hold the added code (1140 bytes now) |
 | `0xd0` | Program header | `FileSiz` / `MemSiz` of the executable segment, extended to the end of its page |
 
 The added code also relies on these. Check each of them even if the addresses above did not move:
@@ -905,16 +909,16 @@ python3 tests/test_nomount.py
 python3 tests/test_atlas.py
 python3 tests/test_atlas_watch.py
 python3 tests/test_direct.py
-bash scripts/build.sh 4.2.0
+bash scripts/build.sh 4.2.1
 ```
 
 `tests/test_policy.py` supports synthetic policy cases and optional locally saved device XML. Local regression checks validate generation logic and do not replace device acceptance with the module enabled. `tests/test_direct.py` checks the 88.2 kHz part, the commands behind the settings page and migration against synthetic libraries; the stock ones cannot be published, so their hashes are only checked when `DIRECT_STOCK_DIR` points at them. `tests/test_direct_code.py` runs the added machine code in the unicorn emulator (skipped without it) and, with `NDK_BIN` set, checks that the script holds the bytes assembled from `tools/direct.S`.
 
-The output is `dist/ColorOS-Audio-Policy-Patcher-Enhancer-v4.2.0.zip`, with `version=4.2.0` and `versionCode=40200`. Only runtime files are packaged; `skip_mount`, generated delivery trees, documentation, tests and local diagnostics are excluded.
+The output is `dist/ColorOS-Audio-Policy-Patcher-Enhancer-v4.2.1.zip`, with `version=4.2.1` and `versionCode=40201`. Only runtime files are packaged; `skip_mount`, generated delivery trees, documentation, tests and local diagnostics are excluded.
 
 ## Manual release workflow
 
-The repository provides a manual **Build and Release** workflow. In GitHub **Actions**, select it, choose **Run workflow**, and explicitly enter the intended version, for example `4.2.0`.
+The repository provides a manual **Build and Release** workflow. In GitHub **Actions**, select it, choose **Run workflow**, and explicitly enter the intended version, for example `4.2.1`.
 
 The workflow validates the version, sets `module.prop` in the ZIP, runs regressions and checks the archive, then extracts that version's bilingual notes from `CHANGELOG.md` and creates or updates the Release and its asset.
 
@@ -983,6 +987,10 @@ Device runtime layout:
 Generated source copies, fingerprints, manifests, logs and policy XML files are not committed to the repository.
 
 ## Current version
+
+### v4.2.1 · versionCode 40201
+
+- Fixes QQ Music getting direct output only on every other song: the next song of an app takes the direct output over from the last
 
 ### v4.2.0 · versionCode 40200
 
