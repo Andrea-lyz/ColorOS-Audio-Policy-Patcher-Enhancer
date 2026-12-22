@@ -281,13 +281,13 @@ direct_confirm() (
 direct_status() (
     case "$(cat "$MODDIR/.policy_state/direct" 2>/dev/null)" in
         "$1|off")
-            if direct_visible ''; then printf '%s\n' '88.2k直通由旧版杜比模块提供'
-            else printf '%s\n' '88.2k直通已关'
+            if direct_visible ''; then printf '%s\n' '直通由旧版杜比模块提供'
+            else printf '%s\n' '直通已关'
             fi ;;
         "$1|active"|"$1|external")
             pid=$(direct_audio_pid)
             if ! direct_visible '' || [ -z "$pid" ] || ! direct_visible "/proc/$pid/root"; then
-                printf '%s\n' '88.2k直通异常，请检查模块日志'
+                printf '%s\n' '直通异常，请检查模块日志'
             elif direct_ours; then
                 volume=$(getprop "$DIRECT_VOLUME_PROP")
                 case "$volume" in
@@ -296,13 +296,13 @@ direct_status() (
                     -[1-9]|-1[0-2]) volume="，音量自动补偿${volume}dB" ;;
                     *) volume='' ;;
                 esac
-                printf '%s\n' "88.2k直通已生效$volume"
-            else printf '%s\n' '88.2k直通由旧版杜比模块提供'
+                printf '%s\n' "直通已生效$volume"
+            else printf '%s\n' '直通由旧版杜比模块提供'
             fi ;;
-        "$1|unsupported") printf '%s\n' '88.2k直通不支持此系统版本' ;;
-        "$1|conflict") printf '%s\n' '88.2k直通与其他模块冲突' ;;
-        "$1|blocked") printf '%s\n' '88.2k直通因开机异常已停用，重装模块可恢复' ;;
-        "$1|failed") printf '%s\n' '88.2k直通未生效，请检查模块日志' ;;
-        *) printf '%s\n' '88.2k直通重启后生效' ;;
+        "$1|unsupported") printf '%s\n' '直通不支持此系统版本' ;;
+        "$1|conflict") printf '%s\n' '直通与其他模块冲突' ;;
+        "$1|blocked") printf '%s\n' '直通因开机异常已停用，重装模块可恢复' ;;
+        "$1|failed") printf '%s\n' '直通未生效，请检查模块日志' ;;
+        *) printf '%s\n' '直通重启后生效' ;;
     esac
 )

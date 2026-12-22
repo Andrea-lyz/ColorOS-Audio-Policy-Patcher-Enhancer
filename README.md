@@ -239,7 +239,7 @@ dumpsys media.audio_flinger | grep -E '^Output thread|Sample rate:'
 | 部分 | 换系统版本或机型时 |
 |---|---|
 | 音效名单 | 一般不用改代码。开机时读手机自己的策略文件来打补丁；路径或结构不同才要改 |
-| 直通 | 只认登记过的两个系统库。对不上就跳过，状态显示“88.2k直通不支持此系统版本”，系统照原厂 96 kHz 起直通，不会出问题；要用就得重新定位 |
+| 直通 | 只认登记过的两个系统库。对不上就跳过，状态显示“直通不支持此系统版本”，系统照原厂 96 kHz 起直通，不会出问题；要用就得重新定位 |
 
 不会看汇编也没关系，用下面的提示词交给 AI。想自己做的，看后面两个场景。
 
@@ -302,7 +302,7 @@ dumpsys media.audio_flinger | grep -E '^Output thread|Sample rate:'
 
 ### 场景一：同一机型系统更新
 
-1. **先看是不是真的要改**。更新后重启，状态仍是“88.2k直通已生效”就说明两个库没变，什么都不用做。
+1. **先看是不是真的要改**。更新后重启，状态仍是“直通已生效”就说明两个库没变，什么都不用做。
 2. **拿到原厂库**。系统更新后模块认不出新库，不会替换，直接拉就是原厂的：
 
    ```sh
@@ -378,7 +378,7 @@ dumpsys media.audio_flinger | grep -E '^Output thread|Sample rate:'
 
 刷入前先确认你能进恢复模式，或有别的办法停用模块。
 
-1. 重启后看模块状态，应是“策略已就绪；88.2k直通已生效”。再看日志里有 `boot confirmed`，表示开机后 audioserver 一直稳定。
+1. 重启后看模块状态，应是“策略已就绪；直通已生效”。再看日志里有 `boot confirmed`，表示开机后 audioserver 一直稳定。
 2. 核对 audioserver 加载的确实是改过的库：
 
    ```sh
@@ -431,16 +431,16 @@ python3 tests/test_nomount.py
 python3 tests/test_atlas.py
 python3 tests/test_atlas_watch.py
 python3 tests/test_direct.py
-bash scripts/build.sh 4.1.0
+bash scripts/build.sh 4.2.0
 ```
 
 `tests/test_policy.py` 支持合成策略用例及可选的本地设备 XML 回归；本地回归用于检查生成逻辑，不能替代启用模块后的设备验收。`tests/test_direct.py` 用仿造的库检查 88.2 kHz 直通、设置页面的后台和安装搬家；原厂库不能公开，`DIRECT_STOCK_DIR` 指向它们时才核对真实校验值。`tests/test_direct_code.py` 用 unicorn 模拟器逐条执行加进库里的机器码（没装 unicorn 就跳过）；设了 `NDK_BIN` 时还会核对脚本里的字节和源码编译结果一致。
 
-构建产物为 `dist/ColorOS-Audio-Policy-Patcher-Enhancer-v4.1.0.zip`，对应 `version=4.1.0`、`versionCode=40100`。仅打包运行文件，不包含 `skip_mount`、生成的策略目录树、文档、测试和本地排查数据。
+构建产物为 `dist/ColorOS-Audio-Policy-Patcher-Enhancer-v4.2.0.zip`，对应 `version=4.2.0`、`versionCode=40200`。仅打包运行文件，不包含 `skip_mount`、生成的策略目录树、文档、测试和本地排查数据。
 
 ## 手动发布工作流
 
-仓库提供 **Build and Release** 手动工作流。在 GitHub **Actions** 页面选择该工作流，点击 **Run workflow**，显式填写待发布版本号，例如 `4.1.0`。
+仓库提供 **Build and Release** 手动工作流。在 GitHub **Actions** 页面选择该工作流，点击 **Run workflow**，显式填写待发布版本号，例如 `4.2.0`。
 
 工作流校验版本、设置 ZIP 内的 `module.prop`、运行回归并检查 ZIP，然后从 `CHANGELOG.md` 提取相应版本的中英文说明，创建或更新对应 Release 及其资产。
 
@@ -509,6 +509,11 @@ bash scripts/build.sh 4.1.0
 运行时生成的源副本、指纹、清单、日志和策略 XML 不提交到仓库。
 
 ## 当前版本
+
+### v4.2.0 · versionCode 40200
+
+- 选了“直通”的播放器，接 USB DAC 时也走直通，44.1 kHz 起，不需要打开实验室功能
+- 高精度重采样：没走直通的歌转换采样率时失真更小，默认打开，可关
 
 ### v4.1.0 · versionCode 40100
 
@@ -731,7 +736,7 @@ After a system update that changes either library the status reads `不支持此
 | Part | On another build or model |
 |---|---|
 | App list | Usually nothing to change: the phone's own policy files are patched at boot. Only other paths or layouts need work |
-| Direct output | Accepts two known system libraries only. With others it is skipped, the status reads `88.2k直通不支持此系统版本` and the stock 96 kHz limit applies; nothing breaks. To use it, the patch sites have to be located again |
+| Direct output | Accepts two known system libraries only. With others it is skipped, the status reads `直通不支持此系统版本` and the stock 96 kHz limit applies; nothing breaks. To use it, the patch sites have to be located again |
 
 ### Quick way: let an AI assistant do it, reading the phone only (recommended)
 
@@ -790,7 +795,7 @@ Give me the path and SHA-256 of the ZIP, the list of changes, what could not be 
 
 ### After a system update on the same model
 
-1. **Check whether anything is needed.** If the status still reads `88.2k直通已生效` after the update and a reboot, the libraries did not change.
+1. **Check whether anything is needed.** If the status still reads `直通已生效` after the update and a reboot, the libraries did not change.
 2. **Get the stock libraries** with `adb pull` from the two paths above. An unsupported build is not patched, so the files are stock. If a hash equals `DIRECT_EXT_OUT`, `DIRECT_APM_OUT` or `DIRECT_APM_V156`, the file is a patched one: turn direct output off, reboot and pull again.
 3. **Disassemble** with `llvm-objdump -d -C`, read the segments with `llvm-readelf -lSW`, and find the new addresses.
 4. **Change the files**, run the tests, package, and do the checks on the phone.
@@ -852,7 +857,7 @@ In addition to the above:
 
 Make sure you can reach recovery or disable modules in another way before installing.
 
-1. After the reboot the status should read `策略已就绪；88.2k直通已生效`, and `enhance.log` should contain `boot confirmed`, which means audioserver stayed up.
+1. After the reboot the status should read `策略已就绪；直通已生效`, and `enhance.log` should contain `boot confirmed`, which means audioserver stayed up.
 2. `su -c 'sha256sum /proc/$(pidof audioserver)/root/system/lib64/libaudiopolicymanagerdefault.so'` must equal `DIRECT_APM_OUT`.
 3. Switch between 88.2 kHz and 96 kHz tracks: shown as direct, sound is fine, every volume step is audible; 44.1 kHz is still mixed.
 4. Notifications, alarms and calls sound normal while music plays, and music continues afterwards.
@@ -900,16 +905,16 @@ python3 tests/test_nomount.py
 python3 tests/test_atlas.py
 python3 tests/test_atlas_watch.py
 python3 tests/test_direct.py
-bash scripts/build.sh 4.1.0
+bash scripts/build.sh 4.2.0
 ```
 
 `tests/test_policy.py` supports synthetic policy cases and optional locally saved device XML. Local regression checks validate generation logic and do not replace device acceptance with the module enabled. `tests/test_direct.py` checks the 88.2 kHz part, the commands behind the settings page and migration against synthetic libraries; the stock ones cannot be published, so their hashes are only checked when `DIRECT_STOCK_DIR` points at them. `tests/test_direct_code.py` runs the added machine code in the unicorn emulator (skipped without it) and, with `NDK_BIN` set, checks that the script holds the bytes assembled from `tools/direct.S`.
 
-The output is `dist/ColorOS-Audio-Policy-Patcher-Enhancer-v4.1.0.zip`, with `version=4.1.0` and `versionCode=40100`. Only runtime files are packaged; `skip_mount`, generated delivery trees, documentation, tests and local diagnostics are excluded.
+The output is `dist/ColorOS-Audio-Policy-Patcher-Enhancer-v4.2.0.zip`, with `version=4.2.0` and `versionCode=40200`. Only runtime files are packaged; `skip_mount`, generated delivery trees, documentation, tests and local diagnostics are excluded.
 
 ## Manual release workflow
 
-The repository provides a manual **Build and Release** workflow. In GitHub **Actions**, select it, choose **Run workflow**, and explicitly enter the intended version, for example `4.1.0`.
+The repository provides a manual **Build and Release** workflow. In GitHub **Actions**, select it, choose **Run workflow**, and explicitly enter the intended version, for example `4.2.0`.
 
 The workflow validates the version, sets `module.prop` in the ZIP, runs regressions and checks the archive, then extracts that version's bilingual notes from `CHANGELOG.md` and creates or updates the Release and its asset.
 
@@ -978,6 +983,11 @@ Device runtime layout:
 Generated source copies, fingerprints, manifests, logs and policy XML files are not committed to the repository.
 
 ## Current version
+
+### v4.2.0 · versionCode 40200
+
+- Players set to 直通 get direct output on USB DACs too, from 44.1 kHz and without the experimental switch
+- High-precision resampling: less distortion when a song without direct output has its sample rate converted; on by default, with a switch
 
 ### v4.1.0 · versionCode 40100
 

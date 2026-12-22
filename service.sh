@@ -111,7 +111,7 @@ fi
 
 if policy_legacy_active; then STATUS="请先卸载旧版Salt Music音频增强并重启"; fi
 STATUS="$STATUS；$(direct_status "$boot_id")"
-BASE_DESC="为ColorOS提供最佳音乐体验 | 修补 Multimedia + MetaAudio 策略 | 88.2kHz 起直通 | 点开模块选应用和播放器直通"
+BASE_DESC="为ColorOS提供最佳音乐体验 | 修补 Multimedia + MetaAudio 策略 | 扬声器和 USB DAC 直通 | 点开模块选应用和播放器直通"
 sed -i "s/^description=.*/description=$BASE_DESC | 状态: $STATUS/" "$MODDIR/module.prop" 2>/dev/null
 policy_log "Status: $STATUS (configuration checks only)"
 exit 0

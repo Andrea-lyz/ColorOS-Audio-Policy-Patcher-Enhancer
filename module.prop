@@ -1,7 +1,7 @@
 id=coloros_music_enhance
 name=ColorOS 音乐增强
-version=4.1.0
-versionCode=40100
+version=4.2.0
+versionCode=40200
 author=Andrea-lyz
-description=为ColorOS提供最佳音乐体验 | 修补 Multimedia + MetaAudio 策略 | 88.2kHz 起直通 | 点开模块选应用和播放器直通
+description=为ColorOS提供最佳音乐体验 | 修补 Multimedia + MetaAudio 策略 | 扬声器和 USB DAC 直通 | 点开模块选应用和播放器直通
 updateJson=https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/releases/latest/download/update.json

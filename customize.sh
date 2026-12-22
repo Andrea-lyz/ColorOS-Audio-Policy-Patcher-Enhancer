@@ -95,7 +95,7 @@ on_install() {
   fi
 
   if [ "$(direct_setting)" = 0 ]; then
-    ui_print "* 88.2kHz 直通：设置为关闭，可在 config.conf 里打开"
+    ui_print "* 直通：设置为关闭，可在 config.conf 里打开"
   elif direct_supported "$INSTALLED"; then
     ui_print "- 播放器申请直通时，88.2kHz 起直通（系统原本 96kHz 起）"
     ui_print "- 不申请直通的播放器（如 Tidal）：在 KernelSU 里点开本模块，选“直通”"
@@ -105,10 +105,10 @@ on_install() {
       ui_print "- 扬声器直通按音量档位自动补偿音量，可在同一页面微调或关"
     fi
   else
-    ui_print "* 系统音频库和适配的版本不同，88.2kHz 直通不改，其他功能照常"
+    ui_print "* 系统音频库和适配的版本不同，直通功能不改，其他功能照常"
   fi
 
-  DESC="为ColorOS提供最佳音乐体验 | 修补 Multimedia + MetaAudio 策略 | 88.2kHz 起直通 | 点开模块选应用和播放器直通 | 状态: 请重启检查"
+  DESC="为ColorOS提供最佳音乐体验 | 修补 Multimedia + MetaAudio 策略 | 扬声器和 USB DAC 直通 | 点开模块选应用和播放器直通 | 状态: 请重启检查"
   sed -i "s/^description=.*/description=$DESC/" "$MODPATH/module.prop" 2>/dev/null
   ui_print "* 在 KernelSU 里点开本模块可以选应用；名单存在 $INSTALLED/packages.txt"
   ui_print "* 请重启完成 NoMount 策略交付与检查；旧版挂载将在重启后清除"

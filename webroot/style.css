@@ -58,7 +58,7 @@ body::before { content: ""; position: fixed; z-index: 1; inset: 0 0 auto; height
 .page {
   max-width: 640px;
   margin: 0 auto;
-  padding: calc(var(--top) + 36px) 20px calc(var(--bottom) + 120px);
+  padding: calc(var(--top) + 36px) 20px calc(var(--bottom) + 106px);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 36px;
@@ -74,7 +74,8 @@ body::before { content: ""; position: fixed; z-index: 1; inset: 0 0 auto; height
 .lead, .note { color: var(--muted); font-size: 13px; line-height: 1.65; }
 .lead { margin-bottom: 14px; }
 .lead.after { margin: 14px 0 0; }
-.text-button { min-height: 44px; min-width: 44px; padding: 0 4px; color: var(--accent); font-weight: 600; }
+.text-button { display: flex; align-items: center; justify-content: center; gap: 3px; min-height: 44px; min-width: 44px; padding: 0 4px; color: var(--accent); font-weight: 600; }
+.text-button svg { width: 16px; height: 16px; margin-right: -4px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
 
 .card, .now { background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
 .now { display: flex; align-items: center; gap: 14px; padding: 14px 16px; margin-top: -10px; }
@@ -96,7 +97,8 @@ img.blank { background: var(--sunken); }
 .app-body > div > :first-child { margin-top: 2px; }
 .app-title { flex: 1; min-width: 0; }
 .app-title h3, .app-title p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.remove { min-width: 44px; min-height: 44px; color: var(--muted); font-size: 13px; }
+.remove { display: grid; place-items: center; width: 44px; height: 44px; color: var(--muted); }
+.remove:active { color: var(--bad); }
 .field { display: grid; gap: 8px; margin-top: 16px; }
 .field > span { color: var(--muted); font-size: 13px; }
 
@@ -162,10 +164,10 @@ img.blank { background: var(--sunken); }
 .item[data-link]::after { content: ""; flex: none; width: 7px; height: 7px; margin: 0 3px; border: solid var(--muted); border-width: 1.6px 1.6px 0 0; transform: rotate(45deg); }
 .stereo { min-height: 46px; padding: 0 16px 14px 71px; font-size: 14px; }
 .stereo + .item { border-top: 1px solid var(--line); }
-.item .remove { margin: -6px -8px -6px 0; }
+.item .remove { margin: -6px -14px -6px 0; }
 .remove-app { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 46px; margin: 18px 0 16px; border-radius: 14px; background: color-mix(in srgb, var(--bad) 9%, transparent); color: var(--bad); font-weight: 600; }
 .remove-app:active { background: color-mix(in srgb, var(--bad) 18%, transparent); }
-.remove-app svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.remove svg, .remove-app svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .item[role=radio]::after { content: ""; flex: none; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--muted); opacity: .5; }
 .item[role=radio][aria-checked=true]::after { border: 6px solid var(--accent); opacity: 1; }
 
@@ -180,7 +182,8 @@ img.blank { background: var(--sunken); }
 .social img { width: 25px; height: 25px; margin: 0 -2px; }
 
 .dock {
-  position: fixed; z-index: 1; left: 50%; bottom: calc(var(--bottom) + 14px); transform: translateX(-50%);
+  /* The gesture handle sits in the middle of the inset, so this leaves the same gap above and below it. */
+  position: fixed; z-index: 1; left: 50%; bottom: max(var(--bottom), 14px); transform: translateX(-50%);
   display: flex; gap: 4px; padding: 5px; border: 1px solid var(--line); border-radius: 99px;
   background: color-mix(in srgb, var(--card) 82%, transparent); backdrop-filter: blur(18px) saturate(1.4);
   box-shadow: 0 10px 34px rgba(20, 20, 19, .16);
@@ -202,7 +205,7 @@ dialog::backdrop { background: rgba(20, 20, 19, .45); }
 .group { padding: 14px 0 2px; color: var(--muted); font-size: 13px; }
 
 #toast {
-  position: fixed; left: 50%; z-index: 2; bottom: calc(var(--bottom) + 96px); width: max-content; max-width: calc(100% - 40px); padding: 11px 18px; border-radius: 13px;
+  position: fixed; left: 50%; z-index: 2; bottom: calc(var(--bottom) + 82px); width: max-content; max-width: calc(100% - 40px); padding: 11px 18px; border-radius: 13px;
   background: var(--text); color: var(--bg); font-size: 14px; opacity: 0; transform: translate(-50%, 12px); transition: .22s; pointer-events: none;
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
