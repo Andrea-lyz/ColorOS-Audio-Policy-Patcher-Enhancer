@@ -498,7 +498,7 @@ class DirectTests(Base):
         (self.mod / "packages.txt").write_text("com.salt.music\ncom.example.one\ncom.tencent.qqmusic\n")
         self.start()
         self.assertEqual(delivered(), stock)
-        self.assertEqual(state(), (["com.salt.music|0", "com.example.one|0", "com.tencent.qqmusic|system"], "0"))
+        self.assertEqual(state(), (["com.salt.music|0|", "com.example.one|0|", "com.tencent.qqmusic|1|spatial"], "0"))
         self.assertEqual(holographic(), ["com.tencent.qqmusic"])
         manifest = (self.mod / ".policy_state/manifest").read_text()
 
@@ -507,7 +507,7 @@ class DirectTests(Base):
         self.assertEqual(holographic(), ["com.salt.music", "com.tencent.qqmusic"])
         self.assertIn("<name>com.salt.music</name>", (self.api / "meta_read").read_text())
         self.assertEqual(list(cloud.iterdir()), [])                     # the stand-in is gone again
-        self.assertEqual(state(), (["com.salt.music|1", "com.example.one|0", "com.tencent.qqmusic|system"], "0"))
+        self.assertEqual(state(), (["com.salt.music|1|", "com.example.one|0|", "com.tencent.qqmusic|1|spatial"], "0"))
         self.assertEqual((self.api / "reload").read_text(), "".join(
             f"{self.mod}/common/reload.dex / Reload {key}=true\n" for key in ("rom_update", "meta_policy_update")))
         self.assertNotEqual((self.mod / ".policy_state/manifest").read_text(), manifest)
@@ -517,6 +517,25 @@ class DirectTests(Base):
         self.web("stereo", "com.salt.music", "0")
         self.assertEqual((delivered(), holographic()), (stock, ["com.tencent.qqmusic"]))
         self.assertNotIn("<name>com.salt.music</name>", (self.api / "meta_read").read_text())
+        self.assertEqual((self.mod / ".policy_state/manifest").read_text(), manifest)
+
+        def options(): return re.findall(r"^STEREO_SPATIAL.*", (self.mod / "config.conf").read_text(), re.M)
+        self.web("stereo", "com.salt.music", "1")
+        self.web("stereo", "com.tencent.qqmusic", "0")                  # an app of the system's own list
+        self.assertEqual((delivered(), holographic()), (["com.vendor.player", "com.salt.music"], ["com.salt.music"]))
+        self.assertEqual(state(), (["com.salt.music|1|", "com.example.one|0|", "com.tencent.qqmusic|0|spatial"], "0"))
+        self.assertEqual(options(), ["STEREO_SPATIAL=com.salt.music", "STEREO_SPATIAL_OFF=com.tencent.qqmusic"])
+        (self.api / "rules").unlink()
+        self.start()                                                    # a boot keeps it
+        self.assertEqual((delivered(), holographic()), (["com.vendor.player", "com.salt.music"], ["com.salt.music"]))
+        self.assertEqual(state()[1], "0")
+        self.web("policy", "remove", "com.tencent.qqmusic")             # off the list: as the system wants it again
+        self.assertEqual(options(), ["STEREO_SPATIAL=com.salt.music", "STEREO_SPATIAL_OFF="])
+        self.web("policy", "add", "com.tencent.qqmusic")
+        self.assertEqual(state()[0][-1], "com.tencent.qqmusic|1|spatial")
+        self.web("stereo", "com.tencent.qqmusic", "1")
+        self.web("stereo", "com.salt.music", "0")
+        self.assertEqual((delivered(), holographic(), options()), (stock, ["com.tencent.qqmusic"], ["STEREO_SPATIAL=", "STEREO_SPATIAL_OFF="]))
         self.assertEqual((self.mod / ".policy_state/manifest").read_text(), manifest)
 
         online = cloud / "Meta_Audio_Policy_Online.xml"                 # a policy from the cloud is never replaced
@@ -553,6 +572,23 @@ class DirectTests(Base):
         self.web("stereo", "com.salt.music", "1", code=1)
         for bad in (("stereo",), ("stereo", "com.example.one"), ("stereo", "com.example.one", "2"), ("stereo", "a;b", "1")):
             self.web(*bad, code=2)
+
+    def test_web_page_apps_only_in_holographic_audio(self):
+        """The system's own entry stays, whatever the switch says; the page has to know."""
+        self.system(META, (ROOT / "tests/fixtures/meta_audio.xml").read_bytes())
+        (self.mod / "packages.txt").write_text("com.salt.music\ncom.vendor.other\ncom.vendor\n")
+        self.start()
+        lines = self.web("state").splitlines()
+        self.assertEqual([x for x in lines if x.startswith("policy|")],
+                         ["policy|com.salt.music|0|holo", "policy|com.vendor.other|0|holo", "policy|com.vendor|0|"])
+        rule = dict(x.split(" -> ") for x in (self.api / "rules").read_text().splitlines())
+        names = [x.text for x in ET.parse(rule[META]).getroot().iterfind("MetaAudioItem/name")]
+        self.assertTrue({"com.salt.music", "com.vendor.other"} <= set(names))
+        self.assertNotIn("com.vendor", names)
+        support = {name: kind for _, kind, names in (x.split("|") for x in self.web("stock").splitlines()) for name in names.split(" ")}
+        self.assertEqual(support["com.tencent.qqmusic"], "full")
+        self.assertEqual(support["com.vendor.other"], "part")
+        self.assertNotIn("com.vendor", support)
 
     def test_web_page_tidal_24_bit(self):
         store = self.work / "data/com.aspiro.tidal/files/datastore"
@@ -832,9 +868,11 @@ class InstallTests(Base):
         (own / "packages.txt").write_text("com.own.player\ncom.b.c\n")
         for value, kept in (("com.own.player com.b.c", "com.own.player com.b.c"), ("", ""), ("a/b;c&", "a")):
             shutil.copy(ROOT / "config.conf", self.new)
-            (own / "config.conf").write_text(f"STEREO_SPATIAL={value}\n")
-            self.install()
-            self.assertEqual(self.option("STEREO_SPATIAL"), f"STEREO_SPATIAL={kept}")
+            for key, other in (("STEREO_SPATIAL", "STEREO_SPATIAL_OFF"), ("STEREO_SPATIAL_OFF", "STEREO_SPATIAL")):
+                shutil.copy(ROOT / "config.conf", self.new)
+                (own / "config.conf").write_text(f"{key}={value}\n")
+                self.install()
+                self.assertEqual((self.option(key), self.option(other)), (f"{key}={kept}", f"{other}="))
 
     def test_first_install_keeps_the_choice_made_in_the_dolby_module(self):
         self.dolby(0)

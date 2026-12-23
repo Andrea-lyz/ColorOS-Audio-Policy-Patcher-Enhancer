@@ -46,17 +46,30 @@ policy_config_hash() (
     { policy_template; policy_packages "$MODDIR/packages.txt" 2>/dev/null | sort; } | sha256sum | awk '{print $1}'
 )
 
-# The apps of the list whose stereo songs become spatial audio, STEREO_SPATIAL in config.conf
-policy_stereo() (
-    chosen=$(sed -n 's/^STEREO_SPATIAL=\([A-Za-z0-9_. ]*\).*/\1/p' "$MODDIR/config.conf" 2>/dev/null | tail -n 1)
+# The apps after this key in config.conf, as far as they are on the list
+policy_chosen() (
+    chosen=$(sed -n "s/^$1=\([A-Za-z0-9_. ]*\).*/\1/p" "$MODDIR/config.conf" 2>/dev/null | tail -n 1)
     [ -n "$chosen" ] || exit 0
     policy_packages "$MODDIR/packages.txt" 2>/dev/null | while IFS= read -r name; do
         case " $chosen " in *" $name "*) printf '%s\n' "$name" ;; esac
     done
 )
 
-# Apps for which the system's own policy has stereo spatial audio
+# The apps of the list whose stereo songs become spatial audio: STEREO_SPATIAL, and those for which the system
+# does it itself unless they are in STEREO_SPATIAL_OFF
+policy_stereo() (
+    on=" $({ policy_chosen STEREO_SPATIAL; policy_stereo_stock; } | tr '\n' ' ') "
+    off=" $(policy_chosen STEREO_SPATIAL_OFF | tr '\n' ' ') "
+    policy_packages "$MODDIR/packages.txt" 2>/dev/null | while IFS= read -r name; do
+        case "$off" in *" $name "*) continue ;; esac
+        case "$on" in *" $name "*) printf '%s\n' "$name" ;; esac
+    done
+)
+
+# Apps for which the system's own policy has stereo spatial audio. A caller that needs them more than once keeps
+# them in stereo_stock, as reading them takes a moment.
 policy_stereo_stock() {
+    if [ -n "${stereo_stock:-}" ]; then printf '%s\n' "$stereo_stock"; return; fi
     cat "$MODDIR/.policy_state/"multimedia_*.base.xml 2>/dev/null | tr -d '\r' |
         sed -n '/<spatializer-whitelist>/,/<\/spatializer-whitelist>/s/.*<name>[[:space:]]*\([^<[:space:]]*\).*/\1/p'
 }
@@ -65,9 +78,11 @@ policy_stereo_stock() {
 policy_stereo_build() (
     if [ "$1" = meta_audio ]; then
         # Holographic audio lets the stereo songs of the other apps pass untouched.
-        keep=" $({ policy_stereo; policy_stereo_stock; } | tr '\n' ' ') "
+        keep=" $(policy_stereo | tr '\n' ' ') "
+        off=" $(policy_chosen STEREO_SPATIAL_OFF | tr '\n' ' ') "
         drop=$(policy_packages "$MODDIR/packages.txt" 2>/dev/null | while IFS= read -r name; do
             case "$keep" in *" $name "*) continue ;; esac
+            case "$off" in *" $name "*) printf '%s ' "$name"; continue ;; esac
             grep -q ">[[:space:]]*$name[[:space:]]*<" "$3" || printf '%s ' "$name"
         done)
         awk -v packages="$drop" -f "$MODDIR/common/meta_drop.awk" "$2" > "$4" && [ -s "$4" ] && chmod 0644 "$4"
@@ -75,7 +90,7 @@ policy_stereo_build() (
     fi
     models=''
     for name in "$(policy_template)" heytap qqmusic netease; do models="$models $(policy_model "$name")"; done
-    awk -v packages="$(policy_stereo | tr '\n' ' ')" -v models="$models" -f "$MODDIR/common/stereo_spatial.awk" "$2" > "$4" &&
+    awk -v packages="$(policy_stereo | tr '\n' ' ')" -v drop="$(policy_chosen STEREO_SPATIAL_OFF | tr '\n' ' ')" -v models="$models" -f "$MODDIR/common/stereo_spatial.awk" "$2" > "$4" &&
         [ -s "$4" ] && chmod 0644 "$4"
 )
 

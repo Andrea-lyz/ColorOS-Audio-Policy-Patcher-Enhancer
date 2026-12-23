@@ -65,10 +65,11 @@ on_install() {
   if grep -q '^RESAMPLER_HQ=0' "$INSTALLED/config.conf" 2>/dev/null; then
     sed -i 's/^RESAMPLER_HQ=.*/RESAMPLER_HQ=0/' "$MODPATH/config.conf" || abort "! 无法保留重采样设置"
   fi
-  stereo=$(sed -n 's/^STEREO_SPATIAL=\([A-Za-z0-9_. ]*\).*/\1/p' "$INSTALLED/config.conf" 2>/dev/null | tail -n 1)
-  if [ -n "$stereo" ]; then
-    sed -i "s/^STEREO_SPATIAL=.*/STEREO_SPATIAL=$stereo/" "$MODPATH/config.conf" || abort "! 无法保留双声道空间音频设置"
-  fi
+  for key in STEREO_SPATIAL STEREO_SPATIAL_OFF; do
+    stereo=$(sed -n "s/^$key=\([A-Za-z0-9_. ]*\).*/\1/p" "$INSTALLED/config.conf" 2>/dev/null | tail -n 1)
+    [ -n "$stereo" ] || continue
+    sed -i "s/^$key=.*/$key=$stereo/" "$MODPATH/config.conf" || abort "! 无法保留双声道空间音频设置"
+  done
   template=$(sed -n 's/^POLICY_TEMPLATE=\([a-z]*\).*/\1/p' "$INSTALLED/config.conf" 2>/dev/null | tail -n 1)
   case "$template" in
     qqmusic|heytap|netease)

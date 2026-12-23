@@ -84,7 +84,7 @@ chmod 0755 \
   "$STAGE_DIR/META-INF/com/google/android/update-binary"
 chmod 0644 \
   "$STAGE_DIR/module.prop" \
-  "$STAGE_DIR/common/policy_xml.awk" \
+  "$STAGE_DIR"/common/*.awk \
   "$STAGE_DIR/config.conf" \
   "$STAGE_DIR/apps.conf" \
   "$STAGE_DIR/packages.txt" \

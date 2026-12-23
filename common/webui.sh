@@ -66,17 +66,24 @@ nudge() (
     cmd audio set-volume 3 "$index" > /dev/null 2>&1
 )
 
-# policy|package|stereo songs as spatial audio (0, 1, or system: on the system's own list), plus what the policies were built from at boot
+# policy|package|stereo songs as spatial audio (0, 1)|what the system does with them by itself (spatial, holo: only
+# holographic audio, or nothing), plus what the policies were built from at boot
 policy_state() {
+    stereo_stock=$(policy_stereo_stock)
     printf 'template=%s\n' "$(policy_template)"
     printf 'policy=%s\n' "$(sed -n 's/^description=.*状态: \([^；]*\).*/\1/p' "$MODDIR/module.prop")"
     applied=$(cat "$MODDIR/.policy_state/applied" 2>/dev/null)
     if [ -z "$applied" ] || { [ "$applied" = "$(policy_config_hash)" ] && stereo_applied; }; then printf 'policypending=0\n'; else printf 'policypending=1\n'; fi
     stock=" $(policy_stereo_stock | tr '\n' ' ') "
-    chosen=" $(policy_stereo | tr '\n' ' ') "
+    on=" $(policy_stereo | tr '\n' ' ') "
     policy_packages "$MODDIR/packages.txt" 2>/dev/null | while IFS= read -r name; do
-        case "$stock" in *" $name "*) printf 'policy|%s|system\n' "$name"; continue ;; esac
-        case "$chosen" in *" $name "*) printf 'policy|%s|1\n' "$name" ;; *) printf 'policy|%s|0\n' "$name" ;; esac
+        case "$on" in *" $name "*) now=1 ;; *) now=0 ;; esac
+        own=
+        case "$stock" in
+            *" $name "*) own=spatial ;;
+            *) if cat "$MODDIR/.policy_state/"meta_audio_*.source.xml 2>/dev/null | grep -q ">[[:space:]]*$name[[:space:]]*<"; then own=holo; fi ;;
+        esac
+        printf 'policy|%s|%s|%s\n' "$name" "$now" "$own"
     done
 }
 
@@ -84,12 +91,20 @@ stereo_applied() {
     [ ! -f "$MODDIR/.policy_state/stereo" ] || [ "$(cat "$MODDIR/.policy_state/stereo")" = "$(policy_stereo)" ]
 }
 
-# package 0|1
+# key package 0|1: whether the package is one of the names after this key in config.conf
+stereo_option() (
+    list=$(policy_chosen "$1" | grep -vxF "$2")
+    [ "$3" = 0 ] || list=$(printf '%s\n%s\n' "$list" "$2" | sed '/^$/d')
+    set_option "$1" "$(printf '%s\n' "$list" | tr '\n' ' ' | sed 's/ $//')"
+)
+
+# package 0|1. Only what differs from the system is written down.
 stereo_set() (
     policy_packages "$MODDIR/packages.txt" 2>/dev/null | grep -qxF "$1" || { printf '名单里没有这个应用\n' >&2; exit 1; }
-    list=$(policy_stereo | grep -vxF "$1")
-    [ "$2" = 0 ] || list=$(printf '%s\n%s\n' "$list" "$1" | sed '/^$/d')
-    set_option STEREO_SPATIAL "$(printf '%s\n' "$list" | tr '\n' ' ' | sed 's/ $//')" || exit 1
+    stereo_stock=$(policy_stereo_stock)
+    on=$2; off=0
+    if policy_stereo_stock | grep -qxF "$1"; then on=0; off=$((1 - $2)); fi
+    stereo_option STEREO_SPATIAL "$1" "$on" && stereo_option STEREO_SPATIAL_OFF "$1" "$off" || exit 1
     policy_stereo_apply || policy_log "Spatial audio list: in effect after a reboot"
 )
 
@@ -114,7 +129,9 @@ policy_edit() (
         [ "$1" = remove ] || printf '%s\n' "$2"
     } > "$tmp"
     policy_packages "$tmp" > /dev/null && chmod 0644 "$tmp" && mv -f "$tmp" "$MODDIR/packages.txt" &&
-        set_option STEREO_SPATIAL "$(policy_stereo | tr '\n' ' ' | sed 's/ $//')"
+        for key in STEREO_SPATIAL STEREO_SPATIAL_OFF; do
+            set_option "$key" "$(policy_chosen "$key" | tr '\n' ' ' | sed 's/ $//')" || exit 1
+        done
 )
 
 set_option() (
@@ -147,6 +164,8 @@ case "$1" in
         done
         playing ;;
     playing) playing ;;
+    # stock|full or part|package package ...: the apps the system itself supports
+    stock) cat "$MODDIR/.policy_state/"*.source.xml 2>/dev/null | awk -f "$MODDIR/common/stock_apps.awk" ;;
     app)
         apps_valid_package "$2" || exit 2
         case "$3" in direct|all|default) ;; *) exit 2 ;; esac

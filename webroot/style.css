@@ -163,6 +163,7 @@ img.blank { background: var(--sunken); }
 .item > small { text-align: right; }
 .item[data-link]::after { content: ""; flex: none; width: 7px; height: 7px; margin: 0 3px; border: solid var(--muted); border-width: 1.6px 1.6px 0 0; transform: rotate(45deg); }
 .stereo { min-height: 46px; padding: 0 16px 14px 71px; font-size: 14px; }
+.stereo small { display: block; color: var(--muted); font-size: 13px; line-height: 1.55; }
 .stereo + .item { border-top: 1px solid var(--line); }
 .item .remove { margin: -6px -14px -6px 0; }
 .remove-app { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 46px; margin: 18px 0 16px; border-radius: 14px; background: color-mix(in srgb, var(--bad) 9%, transparent); color: var(--bad); font-weight: 600; }
@@ -199,7 +200,8 @@ dialog::backdrop { background: rgba(20, 20, 19, .45); }
 .sheet input::placeholder { color: var(--muted); }
 #results { overflow-y: auto; padding-bottom: calc(var(--bottom) + 20px); }
 .result { display: flex; align-items: center; gap: 13px; width: 100%; padding: 10px 0; text-align: left; border-bottom: 1px solid var(--line); }
-.result span { min-width: 0; }
+.result span { flex: 1; min-width: 0; }
+.result em { font-style: normal; }
 .result b { display: block; font-weight: 600; }
 .result small { color: var(--muted); }
 .group { padding: 14px 0 2px; color: var(--muted); font-size: 13px; }

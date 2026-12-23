@@ -1,5 +1,25 @@
 # 更新日志 | Changelog
 
+## 未发布 | Unreleased
+
+### 中文
+
+- **系统自带的应用也能关掉双声道空间音频**：QQ音乐、网易云音乐、Apple Music 这类应用，系统本来就会把双声道歌曲加工成环绕声，以前页面上的开关是锁住的。现在加进“音效”名单并重启后就能关，之后开关都是手动切歌后生效。不动它就照系统原样。
+- **标出系统已经支持的应用**：添加应用时和名单里会写明“系统已支持”或“部分支持”。这些应用原有的设置不会被改，只补上缺的条目。
+- **网易云音乐模板没有副作用了**：以前它会把系统专门给网易云音乐开的一项混音设置也抄给名单里的其他应用，现在不抄了。旧说明里的“可能影响直通”是错的，那项设置和直通无关。
+- **模块页面不再卡顿**：以前点开关、改设置时，整个页面要停住等命令跑完。现在点了立刻响应，命令在后台执行；失败时会提示，并恢复成实际的状态。
+- 只在系统全息音频名单里的应用（例如喜马拉雅），关掉开关后仍会参与全息音频，页面现在会写明。
+- 实机（2026-12-23，PJZ110 · ColorOS 17.0.2.300 · 蓝牙耳机，头部追踪打开）：QQ音乐的双声道歌曲，关掉开关后转头没有反应，系统日志标为直接放过；重新打开后转头有反应，日志标为空间化。两次都是切歌后生效，没有重启。网易云音乐、Apple Music 等其他应用用同一套规则，没有逐个测试；其他机型和系统版本没有测试。
+
+### English
+
+- **Stereo spatial audio can be switched off for apps the system supports by itself.** ColorOS turns the stereo songs of QQ Music, NetEase, Apple Music and others into surround sound, and the switch on the page was locked for them. Add such an app on the 音效 page and reboot, and it can now be switched off and on, each time from the next track you skip to. Left as it is, nothing changes.
+- **Apps the system already supports are marked**, in the list and when adding one: 系统已支持 (supported) or 部分支持 (partly). Their own settings are never changed, only missing entries are added.
+- **The NetEase template no longer has a side effect.** It used to copy a mixing exception, which the system makes for NetEase only, to the other listed apps. The old note that it may affect direct output was wrong; the two are unrelated.
+- **The module page no longer stutters.** Tapping a switch or changing a setting used to hold the whole page until the command had ended. The page now responds at once and the command runs in the background; if it fails, the page says so and shows the actual state again.
+- Apps that are only on the system's holographic audio list, such as Ximalaya, still take part in it while the switch is off. The page now says so.
+- Verified on 2026-12-23 (PJZ110, ColorOS 17.0.2.300, Bluetooth headphones with head tracking) with stereo songs in QQ Music: they no longer follow head movement while the switch is off, and the system log shows them passing untouched; switched on again, they follow it and the log shows them spatialized. Both took effect after skipping to another track, without a reboot. NetEase, Apple Music and others follow the same rule but were not tested one by one; other phones and system versions have not been tested.
+
 ## v4.2.1
 
 发布日期 | Release date: 2026-12-22
