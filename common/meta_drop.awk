@@ -1,7 +1,8 @@
 # Leaves the entries of the apps in packages out of Meta_Audio_Policy.xml. Holographic audio handles the
 # stereo songs of the apps in it and lets those of all others pass, so an app without spatial audio for stereo
 # songs is not there.
-# policy_xml.awk has added every app; policy.sh passes only those that are not in the system's own policy.
+# policy_xml.awk has added every app; policy.sh passes an app of the system's own policy only when the user
+# switched off its spatial audio.
 BEGIN { n = split(packages, list, " "); for (i = 1; i <= n; i++) drop[list[i]] = 1; }
 { line = $0 "\n"; while (line != "") line = step(line); }
 

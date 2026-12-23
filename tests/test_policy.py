@@ -510,6 +510,49 @@ class GeneratorTests(PolicyTestCase):
         self.assert_status(self.policy("policy_stereo_build", "multimedia", base, source, output))
         self.assertEqual(output.read_bytes(), base.read_bytes())
 
+    def test_stereo_choice_takes_an_app_of_the_system_out_of_its_lists(self):
+        source, meta = self.source(), self.source("meta_audio")
+        self.write_config("\n".join((SALT, QQ, "com.vendor.player")))
+        text = source.read_bytes().replace(                                   # the system has some apps twice
+            b"  </spatializer-whitelist>", b"    <name>" + QQ.encode() + b"</name>\n    <attribute>again</attribute>\n  </spatializer-whitelist>")
+        base = self.write(self.mod / ".policy_state/multimedia_system_ext.base.xml", text)
+        output = self.work / "off.xml"
+        def build(off, on=""):
+            self.write(self.mod / "config.conf", f"STEREO_SPATIAL={on}\nSTEREO_SPATIAL_OFF={off}\n")
+            self.assert_status(self.policy("policy_stereo_build", "multimedia", base, source, output))
+            root = ET.parse(output).getroot()
+            pairs = [n.text for n in root.find("spatializer-whitelist")]
+            names = self.policy("policy_stereo").stdout.split()
+            root.remove(root.find("spatializer-whitelist"))
+            self.assertEqual(semantic(root), rest)
+            return pairs, names
+        rest = ET.fromstring(text)
+        rest.remove(rest.find("spatializer-whitelist"))
+        rest = semantic(rest)
+        vendor, qq = ["com.vendor.player", "vendor-spatial"], [QQ, "stock-spatial", QQ, "again"]
+        for name, text in (("lines", text), ("crlf", text.replace(b"\n", b"\r\n")),
+                           ("one line", re.sub(rb"\s*\n\s*", b"", text) + b"\n")):
+            with self.subTest(text=name):
+                self.write(base, text)
+                self.assertEqual(build("")[0], vendor + qq)
+                self.assertEqual(output.read_bytes(), text)                   # nothing chosen, nothing changed
+                self.assertEqual(build(QQ)[0], vendor)
+                self.assertEqual(build(QQ + " com.vendor.player")[0], [])
+                self.assertEqual(build(QQ, SALT)[0], vendor + [SALT, "stock-spatial"])      # still the entry to copy
+                self.assertEqual(build("com.not.listed com.tencent.qq")[0], vendor + qq)
+        self.write(base, text.replace(b"</name>", b"</name>\n"))
+        self.assertEqual(build(""), (vendor + qq, [QQ, "com.vendor.player"]))
+        self.assertEqual(build(QQ, SALT)[1], [SALT, "com.vendor.player"])
+
+        # Holographic audio: without the app that was switched off, with the others of the system
+        result, generated = self.generate("meta_audio", meta, (SALT, QQ, "com.vendor.player"))
+        self.assert_status(result)
+        for off, gone in (("", ()), (QQ, (QQ,))):
+            build(off)
+            self.assert_status(self.policy("policy_stereo_build", "meta_audio", generated, meta, output))
+            before, after = ([n.text for n in ET.parse(p).getroot().iterfind("MetaAudioItem/name")] for p in (meta, output))
+            self.assertEqual(after, [n for n in before if n not in gone] + ["com.vendor.player"])
+
     def test_stereo_choice_keeps_the_other_apps_out_of_holographic_audio(self):
         source = self.source("meta_audio")
         result, base = self.generate("meta_audio", source, (SALT, EXTRA, QQ))
@@ -591,6 +634,38 @@ class GeneratorTests(PolicyTestCase):
                         if node.text == NEW:
                             found[section.tag] = children[i + 1].text
                 self.assertEqual(found, expected)
+
+    def test_the_mixing_exception_for_netease_is_not_copied(self):
+        source = self.multimedia_with_all_models()
+        section = f"<force-mix-whitelist><name>{NETEASE}</name><attribute>null</attribute></force-mix-whitelist>"
+        self.write(source, source.read_text(encoding="utf-8").replace("</filter-conf>", section + "</filter-conf>"))
+        self.template("netease")
+        result, output = self.generate("multimedia", source, (NEW, QQ))
+        self.assert_status(result)
+        root = ET.parse(output).getroot()
+        self.assertEqual([n.text for n in root.find("force-mix-whitelist")], [NETEASE, "null"])
+        self.assertIn(NEW, [n.text for n in root.find("fade")])
+
+    def test_apps_the_system_supports_by_itself(self):
+        entry = "<name>{}</name><attribute>x</attribute>".format
+        def policy(**sections):
+            return "<?xml version='1.0'?>\n<filter-conf><version>1</version>" + "".join(
+                f"\n<{tag}>" + "\n".join(entry(n) for n in names) + f"</{tag}>" for tag, names in sections.items()) + "</filter-conf>"
+        models = [HEYTAP, QQ, NETEASE]
+        texts = (policy(fade=[*models, "com.all.app", "com.some.app"], hires=[*models, "com.all.app", "com.all.app"],
+                        only=[QQ, "com.other.app"], unrelated=["com.other.app"]),
+                 policy(fade=[HEYTAP, QQ, "com.all.app"]),                   # one that does not know every template app
+                 "<filter-conf><!-- <MetaAudioItem><name>com.comment.app</name>\n</MetaAudioItem> --><empty/>" + "".join(
+                     f"<MetaAudioItem>\n<name> {n}\n</name><scene>2</scene></MetaAudioItem>" for n in (*models, "com.all.app", "com.meta.app", "not a package")) + "</filter-conf>\n")
+        for i, text in enumerate(texts):
+            self.write(self.mod / f".policy_state/{i}.source.xml", text)
+        script = '. "$1/common/policy.sh"; cat "$1/.policy_state/"*.source.xml | awk -f "$1/common/stock_apps.awk" | sort'
+        result = self.shell.run('MODDIR=$1\nexport MODDIR\n' + script, self.mod, cwd=self.work)
+        self.assert_status(result)
+        # NetEase is not in the second policy at all, so it lacks something there
+        found = {kind: sorted(names.split(" ")) for _, kind, names in (x.split("|") for x in result.stdout.splitlines())}
+        self.assertEqual(found, {"full": sorted((HEYTAP, QQ, "com.all.app")),
+                                 "part": sorted((NETEASE, "com.some.app", "com.meta.app"))})
 
     def test_chosen_template_for_meta_audio_and_its_fallback(self):
         source = self.source("meta_audio")

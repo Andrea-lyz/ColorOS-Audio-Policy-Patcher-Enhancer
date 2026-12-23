@@ -22,8 +22,8 @@
 
 **音效名单**（“音效”页）
 
-- 从应用列表里选，不用手写包名；模板三选一
-- 每个应用可选双声道歌曲要不要加工成空间音频，默认不要；多声道歌曲始终可以用
+- 从应用列表里选，不用手写包名；模板三选一；系统已经支持的应用会标出来
+- 每个应用可选双声道歌曲要不要加工成空间音频，默认照系统原样；多声道歌曲始终可以用
 - 系统策略和在线云控策略各自打补丁，保留原版本和全部原有条目
 - 系统更新、云控更新或改了名单后，下次开机自动检查并重建
 
@@ -102,18 +102,23 @@
 
 | 模板 | 说明 |
 |---|---|
-| QQ音乐（默认） | 音轨淡入淡出参数为 7 |
-| 音乐（ColorOS 自带） | 淡入淡出参数为 5。用 QQ音乐模板时如果定时关闭失效、没放完就跳下一首（[#1](https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/issues/1)），可以换成它试试 |
-| 网易云音乐 | 淡入淡出参数为 7；它还在系统的强制混音名单里，可能影响直通 |
+| QQ音乐（默认） | 音轨淡入淡出参数为 7：开始播放时淡入，停止时淡出 |
+| 音乐（ColorOS 自带） | 淡入淡出参数为 5：开始播放时淡入，停止时不淡出。用 QQ音乐模板时如果定时关闭失效、没放完就跳下一首（[#1](https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/issues/1)），可以换成它试试 |
+| 网易云音乐 | 和 QQ音乐基本相同，淡入淡出参数也是 7 |
 
-模板对名单里所有应用生效。某份策略里没有选中的应用时，依次改用自带音乐、QQ音乐、网易云音乐。模板条目里写着模板应用自己进程名的，不会复制。
+模板对名单里所有应用生效。某份策略里没有选中的应用时，依次改用自带音乐、QQ音乐、网易云音乐。模板条目里写着模板应用自己进程名的，不会复制；系统专门给网易云音乐开的 `force-mix-whitelist`（歌曲数据没备齐时也照样混音，和直通无关）也不会复制。
 
-**双声道空间音频**：每个应用下面有一个开关，默认关闭，手动切歌后生效，不用重启。
+**系统已经支持的应用**也可以加进来，不会重复，也不会改动系统给它定好的值，只补上缺的条目。所以换模板改不了这些值，例如网易云音乐的淡入淡出参数始终是 7。页面上会标明：
+
+- “系统已支持”：三个模板应用共有的条目它都有，例如 QQ音乐。加进来主要是为了能关掉下面的双声道空间音频。
+- “部分支持”：只有其中一部分，例如 Apple Music 没有全息音频，加进来会补上。
+- 从名单里移除，重启后就恢复系统原样。
+
+**双声道空间音频**：每个应用下面有一个开关，手动切歌后生效，不用重启。系统本来就这样处理的应用（QQ音乐、网易云音乐、Apple Music 等）默认打开，其他的默认关闭。
 
 - 关闭时，双声道歌曲不经系统的空间音频和全息音频处理；打开后，会被加工成环绕声。
-- 关闭时，这个应用也不参与全息音频，比如和其他应用同时出声时的方位摆放。
+- 关闭时，这个应用也不参与全息音频，比如和其他应用同时出声时的方位摆放。只在系统全息音频名单里的应用（多是听书、视频类，例如喜马拉雅）除外，关闭时保持系统原样，页面上会写明。
 - 5.1、全景声这类多声道歌曲不受它影响，手机或耳机打开空间音频就会用上。播放器要真的送出多声道才行：椒盐音乐开着 Direct PCM 时会先压成双声道。
-- QQ音乐等应用在系统自己的名单里，由系统打开，这里关不掉。
 - 有其他改动等着重启时，这个开关也一起等到重启后生效。
 
 ### 手动编辑
@@ -124,7 +129,7 @@
 |---|---|
 | `packages.txt` | 音效名单，一行一个包名；`#` 开头的整行是注释。有写错的行会报错；清空等于默认的 `com.salt.music` |
 | `apps.conf` | 直通设置，一行一个 `包名 走法 音量`，例如 `com.aspiro.tidal direct 4`。走法 `default` / `direct` / `all`（所有采样率，要打开实验室功能）；音量 `global` / `-12`～`12` / `off` |
-| `config.conf` | `POLICY_TEMPLATE` 模板、`DIRECT_88K` 直通总开关、`DIRECT_VOLUME` 通用音量、`LAB_DIRECT_ALL` 实验室功能、`RESAMPLER_HQ` 高精度重采样、`STEREO_SPATIAL` 双声道也做成空间音频的应用（包名用空格分开） |
+| `config.conf` | `POLICY_TEMPLATE` 模板、`DIRECT_88K` 直通总开关、`DIRECT_VOLUME` 通用音量、`LAB_DIRECT_ALL` 实验室功能、`RESAMPLER_HQ` 高精度重采样、`STEREO_SPATIAL` 双声道也做成空间音频的应用、`STEREO_SPATIAL_OFF` 系统本来就做但不想要的应用（包名都用空格分开） |
 
 ## 工作原理
 
@@ -464,6 +469,7 @@ bash scripts/build.sh 4.2.1
 │   ├── policy_xml.awk         # XML 结构/版本检查与模板克隆
 │   ├── stereo_spatial.awk     # 双声道空间音频名单
 │   ├── meta_drop.awk          # 从全息音频名单里去掉应用
+│   ├── stock_apps.awk         # 列出系统已经支持的应用
 │   ├── reload.dex             # 让音频服务重新读取策略
 │   ├── patch_multimedia.sh    # Multimedia 入口
 │   └── patch_meta_audio.sh    # MetaAudio 入口
@@ -595,8 +601,8 @@ A music module for ColorOS (named “ColorOS 音乐增强”, formerly “Salt M
 
 **App list** (音效 page)
 
-- Pick apps from a list instead of typing package names; three templates to copy from
-- Choose per app whether stereo songs become spatial audio, off by default; multichannel songs can always use it
+- Pick apps from a list instead of typing package names; three templates to copy from; apps the system already supports are marked
+- Choose per app whether stereo songs become spatial audio, by default as the system has it; multichannel songs can always use it
 - System and online policies are patched separately, keeping their versions and every original entry
 - System updates, online policy updates and list changes are picked up at the next boot
 
@@ -676,18 +682,23 @@ Choose the apps and the template on the 音效 page, then reboot.
 
 | Template | Notes |
 |---|---|
-| QQ音乐, QQ Music (default) | Fade parameter 7 |
-| 音乐, built-in Music app | Fade parameter 5. Try it if the sleep timer fails or tracks end early with QQ Music ([#1](https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/issues/1)) |
-| 网易云音乐, NetEase Cloud Music | Fade parameter 7; also on the system's forced-mixing list, which may affect direct output |
+| QQ音乐, QQ Music (default) | Fade parameter 7: fades in when playback starts and out when it stops |
+| 音乐, built-in Music app | Fade parameter 5: fades in, but not out. Try it if the sleep timer fails or tracks end early with QQ Music ([#1](https://github.com/Andrea-lyz/ColorOS-Audio-Policy-Patcher-Enhancer/issues/1)) |
+| 网易云音乐, NetEase Cloud Music | Nearly the same as QQ Music, fade parameter 7 as well |
 
-The template applies to every listed app. A policy without it falls back to the built-in Music app, QQ Music and NetEase, in that order. Entries naming a process of the template app are not copied.
+The template applies to every listed app. A policy without it falls back to the built-in Music app, QQ Music and NetEase, in that order. Entries naming a process of the template app are not copied, nor is `force-mix-whitelist`, an exception the system makes for NetEase (its songs are mixed even before enough data has arrived; it has nothing to do with direct output).
 
-**双声道空间音频 (stereo spatial audio)**: a switch below every app, off by default. It applies after you skip to another track, without a reboot.
+**Apps the system already supports** can be listed too. Nothing is added twice and the system's own values for them stay as they are; only missing entries are added. A different template therefore does not change those values: NetEase, for example, always keeps fade parameter 7. The page marks them:
+
+- 系统已支持 (supported by the system): has everything the three template apps have in common, such as QQ Music. The main reason to list it is the switch below.
+- 部分支持 (partly supported): has some of it. Apple Music, for example, lacks holographic audio, which is then added.
+- Remove an app from the list and reboot, and it is as the system had it.
+
+**双声道空间音频 (stereo spatial audio)**: a switch below every app. It applies after you skip to another track, without a reboot. It is on by default for apps the system treats this way by itself (QQ Music, NetEase, Apple Music and others) and off for all others.
 
 - Off keeps the system's spatial audio and holographic audio (全息音频) from processing stereo songs; on turns them into surround sound.
-- While it is off, the app also takes no part in holographic audio, such as placing apps that play at the same time around you.
+- While it is off, the app also takes no part in holographic audio, such as placing apps that play at the same time around you. Apps that are only on the system's holographic list, mostly audiobook and video apps such as Ximalaya, are the exception: they stay as the system has them, and the page says so.
 - Multichannel songs (5.1, Atmos) do not depend on it and use spatial audio whenever it is on for the phone or headphones, provided the player really sends more than two channels. Salt Player mixes them down to stereo while its Direct PCM is on.
-- Apps on the system's own list, such as QQ Music, are switched on by the system and cannot be switched off here.
 - While another change is waiting for a reboot, this switch waits with it.
 
 ### Editing by hand
@@ -698,7 +709,7 @@ Normally not needed. The files are in `/data/adb/modules/coloros_music_enhance/`
 |---|---|
 | `packages.txt` | App list, one package name per line; lines starting with `#` are comments. Invalid lines are reported; an empty list means the default `com.salt.music` |
 | `apps.conf` | Direct output, one `package route volume` per line, for example `com.aspiro.tidal direct 4`. Route `default` / `direct` / `all` (every rate, needs the experimental switch); volume `global` / `-12` to `12` / `off` |
-| `config.conf` | `POLICY_TEMPLATE`, `DIRECT_88K` (main switch), `DIRECT_VOLUME` (common volume), `LAB_DIRECT_ALL` (experimental switch), `RESAMPLER_HQ` (high-precision resampling), `STEREO_SPATIAL` (apps whose stereo songs become spatial audio, separated by spaces) |
+| `config.conf` | `POLICY_TEMPLATE`, `DIRECT_88K` (main switch), `DIRECT_VOLUME` (common volume), `LAB_DIRECT_ALL` (experimental switch), `RESAMPLER_HQ` (high-precision resampling), `STEREO_SPATIAL` (apps whose stereo songs become spatial audio) and `STEREO_SPATIAL_OFF` (apps the system treats this way by itself, but you do not want it), both separated by spaces |
 
 ## How it works
 
@@ -942,6 +953,7 @@ Source tree:
 │   ├── policy_xml.awk         # XML structure/version checks and template cloning
 │   ├── stereo_spatial.awk     # List of apps with stereo spatial audio
 │   ├── meta_drop.awk          # Takes apps out of the holographic audio list
+│   ├── stock_apps.awk         # Lists the apps the system already supports
 │   ├── reload.dex             # Makes the audio service read the policies again
 │   ├── patch_multimedia.sh    # Multimedia entry point
 │   └── patch_meta_audio.sh    # MetaAudio entry point

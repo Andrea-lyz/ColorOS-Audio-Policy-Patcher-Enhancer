@@ -7,25 +7,56 @@ let moduleDir = '/data/adb/modules/coloros_music_enhance';
 try { moduleDir = JSON.parse(ksu.moduleInfo()).moduleDir || moduleDir; } catch { }
 
 let calls = 0;
+// ksu.exec holds the whole page until the command has ended, so that a switch cannot even move; ksu.spawn does
+// not. It passes the output on line by line, each line costs a little.
 function exec(command) {
   return new Promise((resolve, reject) => {
     const name = `cme_${++calls}`;
-    window[name] = (code, out, err) => {
-      delete window[name];
+    const end = (code, out, err) => {
+      setTimeout(() => delete window[name], 1000);      // spawn reports a failure twice
       if (code === 0) resolve(out); else reject(new Error((err || '').trim() || '没有成功，请查看模块日志'));
     };
-    try { ksu.exec(command, '{}', name); } catch { delete window[name]; reject(new Error('请在 KernelSU 管理器里打开')); }
+    const out = [], err = [];
+    const stream = lines => ({ emit: (event, line) => { if (event === 'data') lines.push(line); } });
+    try {
+      if (ksu.spawn) {
+        window[name] = {
+          stdout: stream(out), stderr: stream(err),
+          emit: (event, code) => { if (event === 'exit') end(code, out.join('\n'), err.join('\n')); },
+        };
+        ksu.spawn(command, '[]', '{}', name);
+      } else {
+        window[name] = end;
+        ksu.exec(command, '{}', name);
+      }
+    } catch { delete window[name]; reject(new Error('请在 KernelSU 管理器里打开')); }
   });
 }
 // Arguments are only package names, numbers and fixed words; common/webui.sh checks them again.
 const module = (...args) => exec(`sh '${moduleDir}/common/webui.sh' ${args.join(' ')}`);
 
-// One change at a time, in the order they were made.
+// One change at a time, in the order they were made. The page shows a change at once and is ahead of the module
+// until the last one is through; only then load() may take over what the module says.
 let queue = Promise.resolve();
+let changes = 0, waiting = 0, reread = false;
+// args may be a function that says at its turn what is left to do, or nothing. Resolves to whether it worked.
 function change(args, done) {
-  queue = queue.then(() => module(...args)).then(() => { if (done) toast(done); }, async error => {
-    toast(error.message);
-    await load();
+  changes++;
+  waiting++;
+  queue = queue.then(async () => {
+    let ok = true;
+    try {
+      const now = typeof args === 'function' ? args() : args;
+      if (now) await module(...now);
+      if (done) toast(done);
+    } catch (error) {
+      ok = false;
+      reread = true;
+      toast(error.message);
+    }
+    waiting--;
+    if (reread) await load();
+    return ok;
   });
   return queue;
 }
@@ -176,9 +207,9 @@ function volumeControl(name, modes, value, commit) {
 }
 
 // ---- state ----
-let state = { apps: [], playing: [], policy: [], stereo: {} };
+let state = { apps: [], playing: [], policy: [], stereo: {}, own: {} };
 function parse(text) {
-  const result = { apps: [], playing: [], policy: [], stereo: {} };
+  const result = { apps: [], playing: [], policy: [], stereo: {}, own: {} };
   for (const line of text.split('\n')) {
     if (line.startsWith('app|')) {
       const [, name, route, volume, id] = line.split('|');
@@ -187,9 +218,10 @@ function parse(text) {
       const [, uid, output, format, rate, volume, device] = line.split('|');
       result.playing.push({ uid: Number(uid) % 100000, output, format, rate: Number(rate), volume, device });
     } else if (line.startsWith('policy|')) {
-      const [, name, stereo] = line.split('|');
+      const [, name, stereo, own] = line.split('|');
       result.policy.push(name);
       result.stereo[name] = stereo;
+      result.own[name] = own;
     } else if (line.includes('=')) {
       // "policy|" lines are the list, "policy=" is its status
       result[line.slice(0, line.indexOf('=')).replace(/^policy$/, 'policyStatus')] = line.slice(line.indexOf('=') + 1);
@@ -348,28 +380,52 @@ function drawNow() {
 const MODELS = {
   heytap: ['com.heytap.music', '音乐', '系统自带的音乐播放器。'],
   qqmusic: ['com.tencent.qqmusic', 'QQ音乐', '默认，以前的版本一直用它。'],
-  netease: ['com.netease.cloudmusic', '网易云音乐', '它还在系统的强制混音名单里，可能影响直通。'],
+  netease: ['com.netease.cloudmusic', '网易云音乐', '和 QQ音乐基本相同。'],
 };
 const RESTART = '已保存，重启后生效';
 function policyChange(args) {
-  change(args).then(load).then(() => { if (Number(state.policypending)) toast(RESTART); });
+  drawEffect();
+  reread = true;
+  change(args).then(ok => { if (ok && !waiting && Number(state.policypending)) toast(RESTART); });
 }
 
-// Apps on the system's own list get it anyway.
+// What the module has for each app. Tapping a switch several times in a row only sends the last position.
+let saved = {};
+function stereoChange(name) {
+  reread = true;
+  change(() => {
+    if (saved[name] === state.stereo[name]) return null;
+    saved[name] = state.stereo[name];
+    return ['stereo', name, saved[name]];
+  }).then(ok => {
+    if (!ok || waiting) return;
+    toast(Number(state.policypending) ? RESTART : `已${state.stereo[name] === '1' ? '打开' : '关闭'}，手动切歌后生效`);
+  });
+}
+
+// What the system's own policies have for an app: full, part or nothing. It is the same until the next boot.
+const stock = new Map();
+async function readStock() {
+  try {
+    for (const line of (await module('stock')).split('\n')) {
+      const [kind, support, names] = line.split('|');
+      if (kind === 'stock') for (const name of names.split(' ')) stock.set(name, support);
+    }
+    if (state.version) drawEffect();
+  } catch { }
+}
+const SUPPORT = { full: '系统已支持，原有设置不变', part: '系统支持一部分，缺的照模板补上' };
+
 function stereoSwitch(name) {
-  const system = state.stereo[name] === 'system';
   return el('label', { className: 'row stereo' },
-    el('span', { textContent: system ? '双声道空间音频由系统打开' : '双声道空间音频' }),
+    el('span', { textContent: '双声道空间音频' },
+      ...(state.own[name] === 'holo' ? [el('small', { textContent: '关闭时仍参与系统的全息音频' })] : [])),
     el('input', {
-      type: 'checkbox', role: 'switch', checked: system || state.stereo[name] === '1', disabled: system,
+      type: 'checkbox', role: 'switch', checked: state.stereo[name] === '1', disabled: !(name in state.stereo),
       'aria-label': `${label(name)} 双声道空间音频`,
       onchange(event) {
-        const on = event.currentTarget.checked;
-        state.stereo[name] = on ? '1' : '0';
-        change(['stereo', name, on ? 1 : 0]).then(load).then(() => {
-          if (state.stereo[name] !== (on ? '1' : '0')) return;      // failed, already said so
-          toast(Number(state.policypending) ? RESTART : `已${on ? '打开' : '关闭'}，手动切歌后生效`);
-        });
+        state.stereo[name] = event.currentTarget.checked ? '1' : '0';
+        stereoChange(name);
       },
     }));
 }
@@ -380,11 +436,13 @@ function drawEffect() {
   $('policy-dot').className = text === '策略已就绪' ? 'good' : '';
   readLabels(state.policy);
   $('policy-apps').replaceChildren(...state.policy.flatMap(name => [el('div', { className: 'item' }, icon(name),
-    el('span', {}, el('b', { textContent: label(name) }), el('small', { textContent: name })),
+    el('span', {}, el('b', { textContent: label(name) }), el('small', { textContent: name }),
+      ...(stock.has(name) ? [el('small', { textContent: SUPPORT[stock.get(name)] })] : [])),
     el('button', {
       className: 'remove', type: 'button', innerHTML: TRASH, 'aria-label': `移除 ${label(name)}`,
       onclick() {
         if (state.policy.length === 1) { toast('至少要留一个应用'); return; }
+        state.policy = state.policy.filter(n => n !== name);
         policyChange(['policy', 'remove', name]);
       },
     })), stereoSwitch(name)]));
@@ -393,7 +451,6 @@ function drawEffect() {
     onclick() {
       if (state.template === key) return;
       state.template = key;
-      drawEffect();
       policyChange(['template', key]);
     },
   }, icon(name), el('span', {}, el('b', { textContent: title }), el('small', { textContent: note })))));
@@ -425,22 +482,33 @@ function drawAbout() {
   $('dolby').hidden = !state.dolby;
 }
 
-function draw() {
+// Only what is new: drawing a list again would cut off the movement of the switch that was just tapped.
+function draw(isNew) {
   $('status').textContent = state.status || '';
   $('dot').className = working() ? 'good' : state.record === 'off' ? '' : 'bad';
-  drawApps();
-  drawCommon();
+  if (isNew('apps', 'lab', 'tidal')) drawApps();
+  if (isNew('volume', 'direct', 'resampler', 'lab')) drawCommon();
   drawNow();
-  drawEffect();
-  drawRestart();
+  if (isNew('policy', 'stereo', 'own', 'template', 'policyStatus')) drawEffect();
+  if (isNew('record', 'direct', 'policypending')) drawRestart();
   drawAbout();
 }
 
 async function load() {
+  if (waiting) { reread = true; return; }
+  reread = false;
+  const before = changes;
   try {
-    state = parse(await module('state'));
+    const next = parse(await module('state'));
+    if (changes !== before) { await load(); return; }       // out of date already
+    const first = !state.version, fresh = new Set();
+    for (const key in next) {
+      if (first || JSON.stringify(next[key]) !== JSON.stringify(state[key])) fresh.add(key); else next[key] = state[key];
+    }
+    state = next;
+    saved = { ...state.stereo };
     pinPlaying();
-    draw();
+    draw((...keys) => keys.some(key => fresh.has(key)));
   } catch (error) {
     $('status').textContent = error.message;
     $('dot').className = 'bad';
@@ -451,19 +519,22 @@ async function load() {
 const uids = new Map();
 async function readUids() {
   try {
-    for (const line of (await exec("awk '{print $1, $2}' /data/system/packages.list")).split('\n')) {
-      const [name, uid] = line.split(' ');
+    for (const app of (await exec("awk '{printf \"%s %s;\", $1, $2} END {print \"\"}' /data/system/packages.list")).split(';')) {
+      const [name, uid] = app.split(' ');
       if (name) uids.set(Number(uid) % 100000, name);
     }
   } catch { }
 }
 
+let refreshing = false;
 async function refresh() {
-  if (document.hidden || $('page-direct').hidden) return;
+  if (refreshing || document.hidden || $('page-direct').hidden) return;
+  refreshing = true;
   try {
     state.playing = parse(await module('playing')).playing;
     drawNow();
   } catch { }
+  refreshing = false;
 }
 
 // ---- adding an app ----
@@ -472,7 +543,7 @@ const PLAYERS = ['com.salt.music', 'com.aspiro.tidal', 'com.apple.android.music'
   'com.maxmpz.audioplayer', 'com.neutroncode.mp', 'com.extreamsd.usbaudioplayerpro', 'com.hiby.music', 'com.luna.music',
   'com.roon.mobile', 'com.google.android.apps.youtube.music', 'com.foobar2000.foobar2000', 'org.videolan.vlc'];
 let installed;
-let picking;      // what the open list is for: { title, has, add }
+let picking;      // what the open list is for: { title, has, add, tag }
 async function readInstalled() {
   if (installed) return;
   let names;
@@ -492,7 +563,8 @@ function drawResults() {
   const query = $('search').value.trim().toLowerCase();
   const found = installed.filter(n => !picking.has(n) && (label(n).toLowerCase().includes(query) || n.toLowerCase().includes(query)));
   const row = name => el('button', { className: 'result', type: 'button', onclick: () => { closePicker(); picking.add(name); } },
-    icon(name), el('span', {}, el('b', { textContent: label(name) }), el('small', { textContent: name })));
+    icon(name), el('span', {}, el('b', { textContent: label(name) }), el('small', { textContent: name })),
+    ...(picking.tag?.(name) ? [el('em', { className: 'tag', textContent: picking.tag(name) })] : []));
   const players = found.filter(n => PLAYERS.includes(n)), others = found.filter(n => !PLAYERS.includes(n));
   const nodes = [];
   if (players.length) nodes.push(el('p', { className: 'group', textContent: '常见播放器' }), ...players.map(row));
@@ -502,7 +574,15 @@ function drawResults() {
 }
 
 const pickPlayer = () => openPicker({ title: '添加播放器', has: n => state.apps.some(a => a.name === n), add: addApp });
-const pickEffect = () => openPicker({ title: '添加应用', has: n => state.policy.includes(n), add: n => policyChange(['policy', 'add', n]) });
+const pickEffect = () => openPicker({
+  title: '添加应用', has: n => state.policy.includes(n),
+  add(name) {
+    state.policy = [...state.policy, name];
+    delete state.stereo[name];            // not known before the module has it
+    policyChange(['policy', 'add', name]);
+  },
+  tag: n => ({ full: '系统已支持', part: '部分支持' })[stock.get(n)],
+});
 
 async function openPicker(purpose) {
   picking = purpose;
@@ -560,6 +640,8 @@ $('lab').onchange = () => {
   change(['lab', state.lab], state.lab === '1' ? '已打开，去“直通”页给播放器选“所有采样率”' : '已关闭，手动切歌后生效');
 };
 
-load().then(readUids).then(drawNow);
+load();
+readUids().then(drawNow);
+readStock();
 setInterval(refresh, 4000);
 document.addEventListener('visibilitychange', refresh);
