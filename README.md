@@ -436,16 +436,16 @@ python3 tests/test_nomount.py
 python3 tests/test_atlas.py
 python3 tests/test_atlas_watch.py
 python3 tests/test_direct.py
-bash scripts/build.sh 4.2.1
+bash scripts/build.sh 4.3.0
 ```
 
 `tests/test_policy.py` 支持合成策略用例及可选的本地设备 XML 回归；本地回归用于检查生成逻辑，不能替代启用模块后的设备验收。`tests/test_direct.py` 用仿造的库检查 88.2 kHz 直通、设置页面的后台和安装搬家；原厂库不能公开，`DIRECT_STOCK_DIR` 指向它们时才核对真实校验值。`tests/test_direct_code.py` 用 unicorn 模拟器逐条执行加进库里的机器码（没装 unicorn 就跳过）；设了 `NDK_BIN` 时还会核对脚本里的字节和源码编译结果一致。
 
-构建产物为 `dist/ColorOS-Audio-Policy-Patcher-Enhancer-v4.2.1.zip`，对应 `version=4.2.1`、`versionCode=40201`。仅打包运行文件，不包含 `skip_mount`、生成的策略目录树、文档、测试和本地排查数据。
+构建产物为 `dist/ColorOS-Audio-Policy-Patcher-Enhancer-v4.3.0.zip`，对应 `version=4.3.0`、`versionCode=40300`。仅打包运行文件，不包含 `skip_mount`、生成的策略目录树、文档、测试和本地排查数据。
 
 ## 手动发布工作流
 
-仓库提供 **Build and Release** 手动工作流。在 GitHub **Actions** 页面选择该工作流，点击 **Run workflow**，显式填写待发布版本号，例如 `4.2.1`。
+仓库提供 **Build and Release** 手动工作流。在 GitHub **Actions** 页面选择该工作流，点击 **Run workflow**，显式填写待发布版本号，例如 `4.3.0`。
 
 工作流校验版本、设置 ZIP 内的 `module.prop`、运行回归并检查 ZIP，然后从 `CHANGELOG.md` 提取相应版本的中英文说明，创建或更新对应 Release 及其资产。
 
@@ -515,6 +515,12 @@ bash scripts/build.sh 4.2.1
 运行时生成的源副本、指纹、清单、日志和策略 XML 不提交到仓库。
 
 ## 当前版本
+
+### v4.3.0 · versionCode 40300
+
+- 系统自带支持的应用（QQ音乐、网易云音乐、Apple Music 等）也能关掉双声道空间音频
+- 标出系统已经支持的应用；网易云音乐模板不再把系统专门给它开的混音设置抄给其他应用
+- 模块页面不再卡顿，命令在后台执行
 
 ### v4.2.1 · versionCode 40201
 
@@ -920,16 +926,16 @@ python3 tests/test_nomount.py
 python3 tests/test_atlas.py
 python3 tests/test_atlas_watch.py
 python3 tests/test_direct.py
-bash scripts/build.sh 4.2.1
+bash scripts/build.sh 4.3.0
 ```
 
 `tests/test_policy.py` supports synthetic policy cases and optional locally saved device XML. Local regression checks validate generation logic and do not replace device acceptance with the module enabled. `tests/test_direct.py` checks the 88.2 kHz part, the commands behind the settings page and migration against synthetic libraries; the stock ones cannot be published, so their hashes are only checked when `DIRECT_STOCK_DIR` points at them. `tests/test_direct_code.py` runs the added machine code in the unicorn emulator (skipped without it) and, with `NDK_BIN` set, checks that the script holds the bytes assembled from `tools/direct.S`.
 
-The output is `dist/ColorOS-Audio-Policy-Patcher-Enhancer-v4.2.1.zip`, with `version=4.2.1` and `versionCode=40201`. Only runtime files are packaged; `skip_mount`, generated delivery trees, documentation, tests and local diagnostics are excluded.
+The output is `dist/ColorOS-Audio-Policy-Patcher-Enhancer-v4.3.0.zip`, with `version=4.3.0` and `versionCode=40300`. Only runtime files are packaged; `skip_mount`, generated delivery trees, documentation, tests and local diagnostics are excluded.
 
 ## Manual release workflow
 
-The repository provides a manual **Build and Release** workflow. In GitHub **Actions**, select it, choose **Run workflow**, and explicitly enter the intended version, for example `4.2.1`.
+The repository provides a manual **Build and Release** workflow. In GitHub **Actions**, select it, choose **Run workflow**, and explicitly enter the intended version, for example `4.3.0`.
 
 The workflow validates the version, sets `module.prop` in the ZIP, runs regressions and checks the archive, then extracts that version's bilingual notes from `CHANGELOG.md` and creates or updates the Release and its asset.
 
@@ -999,6 +1005,12 @@ Device runtime layout:
 Generated source copies, fingerprints, manifests, logs and policy XML files are not committed to the repository.
 
 ## Current version
+
+### v4.3.0 · versionCode 40300
+
+- Stereo spatial audio can be switched off for apps the system supports by itself, such as QQ Music, NetEase and Apple Music
+- Apps the system already supports are marked; the NetEase template no longer copies a mixing exception made for NetEase alone
+- The module page no longer stutters, its commands run in the background
 
 ### v4.2.1 · versionCode 40201
 
